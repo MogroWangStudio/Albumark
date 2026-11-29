@@ -201,7 +201,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!fsAvailable) return
     const seq = ++statsSeq
     const showSizes = settings.showFileSizes
-    const wantThumb = settings.projectCardStyle === 'thumbnail'
+    // 首图缩略图：缩略图卡片要用，工作区背景是「照片墙」动效时也要用
+    const wantThumb =
+      settings.projectCardStyle === 'thumbnail' ||
+      (settings.bgPreset === 'canvas' && settings.bgCanvasEffect === 'photos')
     const ids = new Set(projects.value.map((p) => p.id))
     let cursor = 0
     // 清掉已不存在的项目记录

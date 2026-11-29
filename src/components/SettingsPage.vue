@@ -17,6 +17,7 @@ import WatermarkStorage from '@/components/WatermarkStorage.vue'
 import LogoMark from '@/components/brand/LogoMark.vue'
 import LogoText from '@/components/brand/LogoText.vue'
 import ProjectCardLayoutPanel from '@/components/ProjectCardLayoutPanel.vue'
+import WorkspaceBackgroundPanel from '@/components/WorkspaceBackgroundPanel.vue'
 import { LANGUAGES, useI18n } from '@/i18n'
 
 import { pickDirectory, executableDir, appDataDir, isTauri } from '@/core/platform'
@@ -442,6 +443,12 @@ const oobeConfirm = ref(false)
           <p v-else-if="fonts.denied && hasCustomFont" class="note">
             {{ t('浏览器未授权读取系统字体，列表为常用字体清单。') }}
           </p>
+        </div>
+        <div class="row col">
+          <div class="text">
+            <span class="label">{{ t('工作区背景') }}<SettingInfo :tip="t('工作目录与工作项目页的背景；动效由 canvas 绘制，页面隐藏或系统要求减少动态效果时自动暂停')" /></span>
+          </div>
+          <WorkspaceBackgroundPanel />
         </div>
         <div class="row col">
           <div class="text">

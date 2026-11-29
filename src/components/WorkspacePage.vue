@@ -24,6 +24,7 @@ import {
 } from 'lucide-vue-next'
 import LogoMark from '@/components/brand/LogoMark.vue'
 import ProjectCardLayoutPanel from '@/components/ProjectCardLayoutPanel.vue'
+import WorkspaceBackground from '@/components/WorkspaceBackground.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppDropdown from '@/components/ui/AppDropdown.vue'
@@ -674,6 +675,9 @@ watch(
     ws.dirs.map((d) => `${d.path}|${d.projects ?? 0}`).join(','),
     settings.showFileSizes,
     settings.projectCardStyle,
+    // 背景切到照片墙时才需要封面缩略图
+    settings.bgPreset,
+    settings.bgCanvasEffect,
   ],
   () => {
     if (step.value === 'projects') void ws.refreshStats()
@@ -691,7 +695,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ws-page">
+  <div class="ws-page" :class="{ 'bg-motion': settings.bgPreset === 'canvas' }">
+    <!-- 背景层：铺满页面且不随内容滚动（纯色 / 渐变 / canvas 动效） -->
+    <WorkspaceBackground :active="step !== 'oobe'" />
+    <div class="ws-scroll">
     <Transition name="fwd" mode="out-in">
       <!-- ① OOBE：软件数据位置（仅桌面） -->
       <div v-if="step === 'oobe'" key="oobe" class="card">
@@ -1050,6 +1057,7 @@ onMounted(() => {
         <p>{{ t('正在打开…') }}</p>
       </div>
     </Transition>
+    </div>
 
     <!-- 移除工作目录记录 -->
     <AppDialog :open="!!removeDirTarget" :title="t('移除工作目录')" :width="380" @close="removeDirTarget = null">
@@ -1206,13 +1214,19 @@ onMounted(() => {
 .ws-page {
   position: absolute;
   inset: 0;
+  background: var(--canvas);
+  overflow: hidden;
+}
+/* 内容滚动层：背景层垫在它下面不动，滚动只发生在内容上。
+   滚动条常驻两侧留白：内容高度随项目数量变化时不再挤压居中排版 */
+.ws-scroll {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--canvas);
   overflow-y: auto;
-  /* 滚动条常驻两侧留白：内容高度随项目数量变化时不再挤压居中排版。
-     否则每次切页滚动条出现 / 消失都会让页面横向抖一下，和入场动画叠在一起就是闪烁 */
   scrollbar-gutter: stable both-edges;
 }
 .card {
@@ -1227,6 +1241,13 @@ onMounted(() => {
   backdrop-filter: var(--blur-material);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-2);
+}
+/* 动效背景下卡片换实色底、去掉毛玻璃：背后是每帧都在变的画面，
+   毛玻璃要跟着逐帧重采样合成，WebView2 上就是持续掉帧（性能红线） */
+.ws-page.bg-motion .card {
+  background: var(--surface-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 /* 两级页卡片:多选框选覆盖层的定位基准 */
 .card.grow.subpage {

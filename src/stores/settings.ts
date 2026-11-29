@@ -55,6 +55,39 @@ export const PROJECT_CARD_FLOWS: { value: ProjectCardFlow; label: string }[] = [
   { value: 'auto', label: '自适应' },
 ]
 
+/* ---------- 工作区背景预设 ---------- */
+
+/** 工作目录 / 工作项目页的背景：跟随主题 / 纯色 / 渐变 / canvas 动效 */
+export type WorkspaceBgPreset = 'theme' | 'solid' | 'gradient' | 'canvas'
+
+export const WORKSPACE_BG_PRESETS: { value: WorkspaceBgPreset; label: string; hint: string }[] = [
+  { value: 'theme', label: '跟随主题', hint: '使用主题自己的页面底色' },
+  { value: 'solid', label: '纯色', hint: '一种颜色铺满页面' },
+  { value: 'gradient', label: '渐变', hint: '两种颜色按角度过渡' },
+  { value: 'canvas', label: '动效', hint: 'canvas 绘制的动态背景' },
+]
+
+/** canvas 动效：鼠标反馈波纹 / 项目封面流动墙 / 品牌图形循环动画 */
+export type WorkspaceBgEffect = 'ripple' | 'photos' | 'mark'
+
+export const WORKSPACE_BG_EFFECTS: { value: WorkspaceBgEffect; label: string; hint: string }[] = [
+  { value: 'ripple', label: '波纹', hint: '指针划过泛起涟漪，静置时自己泛起' },
+  { value: 'photos', label: '照片墙', hint: '项目封面排成斜行缓慢流动' },
+  { value: 'mark', label: '标志', hint: '品牌图形循环浮现与甩出' },
+]
+
+/** 背景色板：取自各主题的页面底色与中性色，与主题切换不冲突 */
+export const BG_COLOR_PRESETS: string[] = [
+  '#000000',
+  '#17120e',
+  '#0d1b28',
+  '#0f1012',
+  '#1f2530',
+  '#ebe5d7',
+  '#efedea',
+  '#ffffff',
+]
+
 /** 渲染质量选项：设置页与存档校验共用同一份清单 */
 export const PREVIEW_QUALITIES: { value: PreviewQuality; label: string }[] = [
   { value: 'adaptive', label: '自适应' },
@@ -267,6 +300,17 @@ interface AppSettings {
   projectCardFlow: ProjectCardFlow
   /** 自适应布局下每张卡片的最小宽度（px），决定一行能放几张 */
   projectCardMinWidth: number
+  /** 工作目录 / 工作项目页的背景预设 */
+  bgPreset: WorkspaceBgPreset
+  /** 纯色背景的颜色（bgPreset = solid） */
+  bgSolidColor: string
+  /** 渐变背景的起止色与角度（bgPreset = gradient） */
+  bgGradientFrom: string
+  bgGradientTo: string
+  bgGradientAngle: number
+  /** canvas 动效款式与不透明度（bgPreset = canvas） */
+  bgCanvasEffect: WorkspaceBgEffect
+  bgCanvasOpacity: number
   /** 预览渲染质量：预设档位或 custom（配合 previewQualityValue 无极调整） */
   previewQuality: PreviewQuality
   /** 自定义预览精度：精修长边像素（仅 previewQuality = 'custom' 时生效） */
@@ -303,6 +347,13 @@ const DEFAULTS: AppSettings = {
   projectCardRadius: 10,
   projectCardFlow: 'fixed',
   projectCardMinWidth: PROJECT_CARD_MIN_WIDTH_DEFAULT,
+  bgPreset: 'theme',
+  bgSolidColor: '#17120e',
+  bgGradientFrom: '#0b0b0c',
+  bgGradientTo: '#241a12',
+  bgGradientAngle: 135,
+  bgCanvasEffect: 'ripple',
+  bgCanvasOpacity: 45,
   previewQuality: 'high',
   previewQualityValue: 1200,
   wmSnap: true,
@@ -358,6 +409,18 @@ function load(): AppSettings {
   if (!PROJECT_CARD_FLOWS.some((f) => f.value === data.projectCardFlow)) {
     data.projectCardFlow = DEFAULTS.projectCardFlow
   }
+  // 工作区背景：未知预设 / 动效回落到默认；颜色只接受 #rrggbb，角度夹到 0–359
+  if (!WORKSPACE_BG_PRESETS.some((p) => p.value === data.bgPreset)) data.bgPreset = DEFAULTS.bgPreset
+  if (!WORKSPACE_BG_EFFECTS.some((e) => e.value === data.bgCanvasEffect)) {
+    data.bgCanvasEffect = DEFAULTS.bgCanvasEffect
+  }
+  const hex = (v: unknown, fallback: string): string =>
+    typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : fallback
+  data.bgSolidColor = hex(data.bgSolidColor, DEFAULTS.bgSolidColor)
+  data.bgGradientFrom = hex(data.bgGradientFrom, DEFAULTS.bgGradientFrom)
+  data.bgGradientTo = hex(data.bgGradientTo, DEFAULTS.bgGradientTo)
+  data.bgGradientAngle = ((intIn(data.bgGradientAngle, 0, 359, DEFAULTS.bgGradientAngle)) % 360 + 360) % 360
+  data.bgCanvasOpacity = intIn(data.bgCanvasOpacity, 0, 100, DEFAULTS.bgCanvasOpacity)
   data.showFileSizes = data.showFileSizes !== false
   // 旧版本 / 手改存档的容错：款式必须存在，时长夹回档位并取整到 100ms
   if (!BOOT_STYLE_CHOICES.some((s) => s.value === data.bootStyle)) data.bootStyle = DEFAULTS.bootStyle
@@ -413,6 +476,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const projectCardRadius = ref(initial.projectCardRadius)
   const projectCardFlow = ref<ProjectCardFlow>(initial.projectCardFlow)
   const projectCardMinWidth = ref(initial.projectCardMinWidth)
+  const bgPreset = ref<WorkspaceBgPreset>(initial.bgPreset)
+  const bgSolidColor = ref(initial.bgSolidColor)
+  const bgGradientFrom = ref(initial.bgGradientFrom)
+  const bgGradientTo = ref(initial.bgGradientTo)
+  const bgGradientAngle = ref(initial.bgGradientAngle)
+  const bgCanvasEffect = ref<WorkspaceBgEffect>(initial.bgCanvasEffect)
+  const bgCanvasOpacity = ref(initial.bgCanvasOpacity)
   const previewQuality = ref<PreviewQuality>(initial.previewQuality)
   const previewQualityValue = ref(initial.previewQualityValue)
   const wmSnap = ref(initial.wmSnap)
@@ -448,6 +518,13 @@ export const useSettingsStore = defineStore('settings', () => {
     projectCardRadius: projectCardRadius.value,
     projectCardFlow: projectCardFlow.value,
     projectCardMinWidth: projectCardMinWidth.value,
+    bgPreset: bgPreset.value,
+    bgSolidColor: bgSolidColor.value,
+    bgGradientFrom: bgGradientFrom.value,
+    bgGradientTo: bgGradientTo.value,
+    bgGradientAngle: bgGradientAngle.value,
+    bgCanvasEffect: bgCanvasEffect.value,
+    bgCanvasOpacity: bgCanvasOpacity.value,
     previewQuality: previewQuality.value,
     previewQualityValue: previewQualityValue.value,
     wmSnap: wmSnap.value,
@@ -546,6 +623,13 @@ export const useSettingsStore = defineStore('settings', () => {
     projectCardRadius,
     projectCardFlow,
     projectCardMinWidth,
+    bgPreset,
+    bgSolidColor,
+    bgGradientFrom,
+    bgGradientTo,
+    bgGradientAngle,
+    bgCanvasEffect,
+    bgCanvasOpacity,
     previewQuality,
     previewQualityValue,
     wmSnap,

@@ -18,10 +18,10 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文）、`messages/{en,ja,ko}/<域>.ts`（按域拆分的三语词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
-| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / EmojiPicker…） |
+| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
@@ -66,6 +66,7 @@
    **默认缩放**（首次进入项目或首次渲染时的显示大小，100% = 适应窗口）·
    **放大平移安全区**（0–200 px，数值越大放大后可平移的范围越大，0 为最多贴边）·
    **最小缩放**（滚轮 / 双指能缩到的最小比例，原名「预览安全区」）· 预览质量 ·
+   **工作区背景**（跟随主题 / 纯色 / 渐变 / 三种 canvas 动效 + 不透明度）·
    **工作项目卡片**（缩略图 / 纯净样式；布局固定列数 / 自适应；列数 /
    卡片最小宽度 / 高度 / 圆角；同一面板也挂在工作项目页头）·
    **显示文件大小**（工作区体积扫描开关）·
@@ -118,7 +119,7 @@
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
-  kill-ai-slop 基线为 5 组 35 hits（2026-11-29 实测），复扫不新增即通过；
+  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-11-29 实测），复扫不新增即通过（文档里作为功能示例的 emoji 不计入）；
   圆形控件沿用 `deslop-ignore-next-line 19` 钉住
 - **自定义锚点几何（动水印定位前必读）**：`core/layout.ts` 的 `layerAnchor`
   是锚点解析的唯一入口；`measureLayer` / `layerPivot` 多了一个 `layers` 参数，
@@ -226,6 +227,18 @@
   **`.prj-wash` 必须是轴对齐的「自底向上 + 自左向右」两层渐变**，不能用固定
   角度的对角渐变（等值线恒为 45°，宽卡片上会盖住底边左半段，表现为卡片底部
   有缝隙）；首图是 `<img>` + `@load` 打 `loaded` 类后播 `cover-in` 淡入
+- **工作区背景**：`settings` 的 `bgPreset`（theme / solid / gradient / canvas）+
+  `bgSolidColor` / `bgGradientFrom` / `bgGradientTo` / `bgGradientAngle` /
+  `bgCanvasEffect`（ripple / photos / mark）/ `bgCanvasOpacity`。
+  `WorkspaceBackground.vue` 负责渲染：纯色与渐变用 CSS，动效用 canvas。
+  页面结构是 `.ws-page`（固定、`overflow:hidden`）→ 背景层 +
+  `.ws-scroll`（内容滚动层）——**背景不能挂在滚动容器里**，否则会随内容滚走。
+  动效的三条硬约束：页面隐藏 / 离开工作区 / `prefers-reduced-motion` 时停帧；
+  帧率封顶 30fps；主题色只在尺寸与主题变化时解析一次（不在每帧调
+  getComputedStyle）。**动效背景下 `.card` 换 `--surface-solid` 并去掉
+  backdrop-filter**——背后每帧都在变，毛玻璃要逐帧重采样（性能红线）。
+  照片墙用项目封面缩略图（`workspace.refreshStats` 的 `wantThumb` 已把
+  「背景是照片墙」算进去），每行预合成一条离屏条带，每帧只做两次 drawImage
 - **框选（rubber band）**：唯一实现在 `core/rubberband.ts` 的 `useRubberBand`
   ——工作区两页与模板库共用。起点是宿主**整页**而不是列表空白（标题下、
   搜索框旁、卡片上方都能起框）；按下后位移超过 4px 才成框，未成框则 click
