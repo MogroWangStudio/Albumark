@@ -18,7 +18,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` 等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文）、`messages/{en,ja,ko}/<域>.ts`（按域拆分的三语词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
 | `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / EmojiPicker…） |
@@ -29,12 +29,15 @@
 ## 功能模块一句话索引
 
 1. **工作目录与工作项目**：两级页结构（目录页 ⇄ 项目页，推入/弹出过渡、
-   容器高度平滑渐变）；多目录、目录/项目 emoji 图标与简介（编辑信息）；
+   容器高度平滑渐变）；多目录、目录/项目 emoji 图标与简介（编辑信息，
+   **`ui/EmojiPicker.vue` 常用清单 + 自定义输入**：自定义按字形簇计数，
+   `🧑‍🚀` 这类组合算一个字符，上限 50 字符且必须恰好 1 个才可用）；
    多选批量操作（点选 + 桌面框选，复制/移动/导出/删除）；项目导入导出
    （ZIP 流式，不整包驻留内存）；删除走回收站（桌面系统回收站 / 安卓
    应用内回收站）；两页各带**搜索过滤**，目录行与项目卡支持**桌面右键菜单**
    （与 ⋯ 下拉同源）；**占用体积显示**（`refreshStats` 异步扫描，设置可关）；
-   工作项目卡片支持**缩略图 / 纯净**两种样式与**列数 / 高度 / 圆角**设置
+   工作项目卡片支持**缩略图 / 纯净**两种样式与**布局（固定列数 / 自适应）/
+   列数 / 卡片最小宽度 / 高度 / 圆角**设置；**框选可在页面任意位置起框**
 2. **批量导入**：拖入/整文件夹递归/图片链接导入；JPG/PNG 按文件头魔数
    识别；EXIF 摘要提取；「复制 / 链接」两种入库方式可在同一项目共存
    （链接方式带 SHA-256 识别码；失联重定位支持单张选文件与按文件夹
@@ -63,7 +66,8 @@
    **默认缩放**（首次进入项目或首次渲染时的显示大小，100% = 适应窗口）·
    **放大平移安全区**（0–200 px，数值越大放大后可平移的范围越大，0 为最多贴边）·
    **最小缩放**（滚轮 / 双指能缩到的最小比例，原名「预览安全区」）· 预览质量 ·
-   **工作项目卡片**（缩略图 / 纯净样式、列数 / 高度 / 圆角）·
+   **工作项目卡片**（缩略图 / 纯净样式；布局固定列数 / 自适应；列数 /
+   卡片最小宽度 / 高度 / 圆角；同一面板也挂在工作项目页头）·
    **显示文件大小**（工作区体积扫描开关）·
    **数据存储分析**（桌面：总量 / 分类 / 逐目录逐项目占用，只扫含
    albumark.json 的项目文件夹）·
@@ -210,9 +214,23 @@
 - **放大平移安全区**：`settings.panMargin`（0–200 px）传给 `clampPanAxis`
   的 margin；max = 溢出/2 + margin（仅放大到超出视口时生效），数值越大
   放大后能平移得越远（可把照片推到边界外），0 为最多贴边。工作区体积
-  扫描在 `workspace.refreshStats` 里按需触发，设置关闭后不再碰磁盘；
-  卡片布局设置（style / columns / height / radius）直接落到
-  `WorkspacePage` 的 CSS 变量与内联样式
+  扫描在 `workspace.refreshStats` 里按需触发，设置关闭后不再碰磁盘
+- **工作项目卡片布局**：`settings` 的 `projectCardStyle` / `projectCardFlow`
+  （fixed / auto）/ `projectCardColumns` / `projectCardMinWidth` /
+  `projectCardHeight` / `projectCardRadius` 由
+  `ProjectCardLayoutPanel.vue` 统一渲染——**设置页「外观」与工作项目页头的
+  布局浮层（`ui/AppPopover`）共用这一份面板**，改一处两处同步。auto 时列数
+  为 `repeat(auto-fill, minmax(min(100%, Npx), 1fr))`，且项目页容器放宽到
+  1240px（`.projects-wrap.wide`）——容器原封顶 860px，不放宽则窗口变大列数
+  不变。卡片是 `minHeight` 不是固定高度（文字贴左下后内容多时整行一起变高）；
+  **`.prj-wash` 必须是轴对齐的「自底向上 + 自左向右」两层渐变**，不能用固定
+  角度的对角渐变（等值线恒为 45°，宽卡片上会盖住底边左半段，表现为卡片底部
+  有缝隙）；首图是 `<img>` + `@load` 打 `loaded` 类后播 `cover-in` 淡入
+- **框选（rubber band）**：唯一实现在 `core/rubberband.ts` 的 `useRubberBand`
+  ——工作区两页与模板库共用。起点是宿主**整页**而不是列表空白（标题下、
+  搜索框旁、卡片上方都能起框）；按下后位移超过 4px 才成框，未成框则 click
+  原样放行（保证原地按下仍是点选），成框后在 capture 阶段吞掉随后的 click。
+  触屏不框选（拖动是滚动）。手势中途滚动、切页、退出多选都会作废
 - **工作室测试画幅**：`WatermarkStudio` 的 `testW/H` 决定样张与 `wmSpace`
   （照片区域）；源样张按横 / 竖选择后用 cover 裁切，缓存按尺寸保留最近 5 份
 - **默认缩放**：`settings.defaultZoom` 为百分比，100 = 适应窗口（与缩放

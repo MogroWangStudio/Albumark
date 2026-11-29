@@ -42,6 +42,18 @@ export const PROJECT_CARD_HEIGHT_MIN = 90
 export const PROJECT_CARD_HEIGHT_MAX = 220
 export const PROJECT_CARD_RADIUS_MIN = 0
 export const PROJECT_CARD_RADIUS_MAX = 28
+/** 自适应布局：每张卡片的最小宽度，窗口放得下就多排一列 */
+export const PROJECT_CARD_MIN_WIDTH_MIN = 140
+export const PROJECT_CARD_MIN_WIDTH_MAX = 320
+export const PROJECT_CARD_MIN_WIDTH_DEFAULT = 180
+
+/** 卡片布局方式：fixed 固定列数（列数滑杆）/ auto 自适应（按窗口宽度自动排满） */
+export type ProjectCardFlow = 'fixed' | 'auto'
+
+export const PROJECT_CARD_FLOWS: { value: ProjectCardFlow; label: string }[] = [
+  { value: 'fixed', label: '固定列数' },
+  { value: 'auto', label: '自适应' },
+]
 
 /** 渲染质量选项：设置页与存档校验共用同一份清单 */
 export const PREVIEW_QUALITIES: { value: PreviewQuality; label: string }[] = [
@@ -251,6 +263,10 @@ interface AppSettings {
   projectCardHeight: number
   /** 工作项目卡片圆角（px） */
   projectCardRadius: number
+  /** 工作项目卡片布局：fixed 固定列数 / auto 自适应（按窗口宽度自动排满） */
+  projectCardFlow: ProjectCardFlow
+  /** 自适应布局下每张卡片的最小宽度（px），决定一行能放几张 */
+  projectCardMinWidth: number
   /** 预览渲染质量：预设档位或 custom（配合 previewQualityValue 无极调整） */
   previewQuality: PreviewQuality
   /** 自定义预览精度：精修长边像素（仅 previewQuality = 'custom' 时生效） */
@@ -285,6 +301,8 @@ const DEFAULTS: AppSettings = {
   projectCardColumns: 4,
   projectCardHeight: 118,
   projectCardRadius: 10,
+  projectCardFlow: 'fixed',
+  projectCardMinWidth: PROJECT_CARD_MIN_WIDTH_DEFAULT,
   previewQuality: 'high',
   previewQualityValue: 1200,
   wmSnap: true,
@@ -331,6 +349,15 @@ function load(): AppSettings {
     PROJECT_CARD_RADIUS_MAX,
     DEFAULTS.projectCardRadius,
   )
+  data.projectCardMinWidth = intIn(
+    data.projectCardMinWidth,
+    PROJECT_CARD_MIN_WIDTH_MIN,
+    PROJECT_CARD_MIN_WIDTH_MAX,
+    DEFAULTS.projectCardMinWidth,
+  )
+  if (!PROJECT_CARD_FLOWS.some((f) => f.value === data.projectCardFlow)) {
+    data.projectCardFlow = DEFAULTS.projectCardFlow
+  }
   data.showFileSizes = data.showFileSizes !== false
   // 旧版本 / 手改存档的容错：款式必须存在，时长夹回档位并取整到 100ms
   if (!BOOT_STYLE_CHOICES.some((s) => s.value === data.bootStyle)) data.bootStyle = DEFAULTS.bootStyle
@@ -384,6 +411,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const projectCardColumns = ref(initial.projectCardColumns)
   const projectCardHeight = ref(initial.projectCardHeight)
   const projectCardRadius = ref(initial.projectCardRadius)
+  const projectCardFlow = ref<ProjectCardFlow>(initial.projectCardFlow)
+  const projectCardMinWidth = ref(initial.projectCardMinWidth)
   const previewQuality = ref<PreviewQuality>(initial.previewQuality)
   const previewQualityValue = ref(initial.previewQualityValue)
   const wmSnap = ref(initial.wmSnap)
@@ -417,6 +446,8 @@ export const useSettingsStore = defineStore('settings', () => {
     projectCardColumns: projectCardColumns.value,
     projectCardHeight: projectCardHeight.value,
     projectCardRadius: projectCardRadius.value,
+    projectCardFlow: projectCardFlow.value,
+    projectCardMinWidth: projectCardMinWidth.value,
     previewQuality: previewQuality.value,
     previewQualityValue: previewQualityValue.value,
     wmSnap: wmSnap.value,
@@ -513,6 +544,8 @@ export const useSettingsStore = defineStore('settings', () => {
     projectCardColumns,
     projectCardHeight,
     projectCardRadius,
+    projectCardFlow,
+    projectCardMinWidth,
     previewQuality,
     previewQualityValue,
     wmSnap,

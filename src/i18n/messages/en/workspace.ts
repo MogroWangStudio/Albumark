@@ -128,6 +128,11 @@ const messages: Record<string, string> = {
   "复制项目": "Duplicate project",
   "在文件管理器中显示": "Show in file manager",
   "无法在文件管理器中显示": "Could not show it in the file manager",
+  "卡片布局": "Card layout",
+  "输入一个 emoji": "Type an emoji",
+  "自定义图标": "Custom icon",
+  "只能使用 1 个 emoji，请删除多余的 {0} 个": "Use exactly 1 emoji — remove the extra {0}",
+  "使用": "Use",
 }
 
 export default messages

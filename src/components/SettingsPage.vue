@@ -16,6 +16,7 @@ import StorageReport from '@/components/StorageReport.vue'
 import WatermarkStorage from '@/components/WatermarkStorage.vue'
 import LogoMark from '@/components/brand/LogoMark.vue'
 import LogoText from '@/components/brand/LogoText.vue'
+import ProjectCardLayoutPanel from '@/components/ProjectCardLayoutPanel.vue'
 import { LANGUAGES, useI18n } from '@/i18n'
 
 import { pickDirectory, executableDir, appDataDir, isTauri } from '@/core/platform'
@@ -36,13 +37,6 @@ import {
   PREVIEW_CUSTOM_MAX,
   PREVIEW_CUSTOM_MIN,
   PREVIEW_QUALITIES,
-  PROJECT_CARD_COLUMNS_MAX,
-  PROJECT_CARD_COLUMNS_MIN,
-  PROJECT_CARD_HEIGHT_MAX,
-  PROJECT_CARD_HEIGHT_MIN,
-  PROJECT_CARD_RADIUS_MAX,
-  PROJECT_CARD_RADIUS_MIN,
-  PROJECT_CARD_STYLES,
   THEMES,
   UPDATE_CHANNELS,
   UPDATE_SOURCES,
@@ -51,7 +45,6 @@ import {
   type BootStyle,
   type BootStyleChoice,
   type PreviewQuality,
-  type ProjectCardStyle,
   type ThemeDef,
   type ThemeMode,
 } from '@/stores/settings'
@@ -193,24 +186,6 @@ const defaultZoomModel = computed({
 const panMarginModel = computed({
   get: () => Math.round(settings.panMargin),
   set: (v: number) => (settings.panMargin = Math.round(v)),
-})
-
-/* ---------- 工作项目卡片：样式 / 列数 / 高度 / 圆角 ---------- */
-const cardStyleModel = computed({
-  get: () => settings.projectCardStyle,
-  set: (v: unknown) => (settings.projectCardStyle = v as ProjectCardStyle),
-})
-const cardColumnsModel = computed({
-  get: () => settings.projectCardColumns,
-  set: (v: number) => (settings.projectCardColumns = Math.round(v)),
-})
-const cardHeightModel = computed({
-  get: () => settings.projectCardHeight,
-  set: (v: number) => (settings.projectCardHeight = Math.round(v)),
-})
-const cardRadiusModel = computed({
-  get: () => settings.projectCardRadius,
-  set: (v: number) => (settings.projectCardRadius = Math.round(v)),
 })
 
 const hasCustomFont = computed(() => !!settings.fontFamily)
@@ -470,57 +445,10 @@ const oobeConfirm = ref(false)
         </div>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('工作项目卡片') }}<SettingInfo :tip="t('缩略图卡片用项目第一张照片做背景，自左上到右下渐显；纯净卡片为旧版样式')" /></span>
+            <span class="label">{{ t('工作项目卡片') }}<SettingInfo :tip="t('缩略图卡片用项目首图铺底：照片在上方完整露出，名称与图标贴在左下角；纯净卡片为纯色底。布局可选固定列数，或按窗口宽度自适应排满')" /></span>
           </div>
-          <AppSegment
-            v-model="cardStyleModel"
-            :options="PROJECT_CARD_STYLES.map((s) => ({ value: s.value, label: t(s.label) }))"
-          />
-        </div>
-        <div class="row col">
-          <div class="text">
-            <span class="label">{{ t('卡片列数') }}<SettingInfo :tip="t('工作项目卡片一行显示几个；列数越多，卡片越窄')" /></span>
-          </div>
-          <AppSlider
-            v-model="cardColumnsModel"
-            :min="PROJECT_CARD_COLUMNS_MIN"
-            :max="PROJECT_CARD_COLUMNS_MAX"
-            :step="1"
-            :label="t('列数')"
-            :format="(v) => t('{0} 列', v)"
-            :default="4"
-            @reset="settings.projectCardColumns = 4"
-          />
-        </div>
-        <div class="row col">
-          <div class="text">
-            <span class="label">{{ t('卡片高度') }}</span>
-          </div>
-          <AppSlider
-            v-model="cardHeightModel"
-            :min="PROJECT_CARD_HEIGHT_MIN"
-            :max="PROJECT_CARD_HEIGHT_MAX"
-            :step="2"
-            :label="t('高度')"
-            :format="(v) => `${v} px`"
-            :default="118"
-            @reset="settings.projectCardHeight = 118"
-          />
-        </div>
-        <div class="row col">
-          <div class="text">
-            <span class="label">{{ t('卡片圆角') }}</span>
-          </div>
-          <AppSlider
-            v-model="cardRadiusModel"
-            :min="PROJECT_CARD_RADIUS_MIN"
-            :max="PROJECT_CARD_RADIUS_MAX"
-            :step="1"
-            :label="t('圆角')"
-            :format="(v) => `${v} px`"
-            :default="10"
-            @reset="settings.projectCardRadius = 10"
-          />
+          <!-- 与工作项目页的布局浮层共用同一面板，两处调的是同一组设置 -->
+          <ProjectCardLayoutPanel />
         </div>
         <div class="row">
           <div class="text">

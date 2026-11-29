@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Archive,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   HardDrive,
   Images,
   Layers,
+  LayoutGrid,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
@@ -22,9 +23,11 @@ import {
   X,
 } from 'lucide-vue-next'
 import LogoMark from '@/components/brand/LogoMark.vue'
+import ProjectCardLayoutPanel from '@/components/ProjectCardLayoutPanel.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppDropdown from '@/components/ui/AppDropdown.vue'
+import AppPopover from '@/components/ui/AppPopover.vue'
 import EmojiPicker from '@/components/ui/EmojiPicker.vue'
 import ExportProjectDialog from '@/components/ExportProjectDialog.vue'
 import ImportProjectDialog from '@/components/ImportProjectDialog.vue'
@@ -34,6 +37,7 @@ import { useLongPress } from '@/core/longpress'
 import { fmtSize } from '@/core/format'
 import { fsAvailable, sandboxedFs } from '@/core/fs'
 import { isTauri, revealInFolder } from '@/core/platform'
+import { collectHits, useRubberBand } from '@/core/rubberband'
 import { openCtxMenu } from '@/stores/ctxMenu'
 import { toast } from '@/stores/toast'
 import { useSettingsStore } from '@/stores/settings'
@@ -221,66 +225,38 @@ const selectedDirs = computed(() =>
   selectScope.value === 'dirs' ? ws.dirs.filter((d) => selected.value.has(d.path)) : [],
 )
 
-/* 框选(rubber band):多选模式下在列表空白处按下拖动,与行/卡相交即选中 */
-const rubber = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
+/* 框选(rubber band):多选模式下在页面任意位置按下拖动,与行/卡相交即选中。
+   起点不光是列表 / 网格的空白:标题下、搜索框旁、乃至卡片自己的上方都能起框
+   (按下后拖出才算框选,原地松手仍是点选)。手势识别在 core/rubberband.ts,
+   这里只决定「框到了什么」 */
 let rubberBase: Set<string> | null = null
 
-function rubberRect(): { left: number; top: number; width: number; height: number } | null {
-  if (!rubber.value) return null
-  const { x1, y1, x2, y2 } = rubber.value
-  return {
-    left: Math.min(x1, x2),
-    top: Math.min(y1, y2),
-    width: Math.abs(x2 - x1),
-    height: Math.abs(y2 - y1),
-  }
-}
-const rubberStyle = computed(() => {
-  const r = rubberRect()
-  return r ? { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` } : null
+const {
+  style: rubberStyle,
+  onPointerDown: onRubberDown,
+  cancel: cancelRubber,
+} = useRubberBand({
+  // 触屏上拖动是滚动,不框选
+  enabled: () => isSelecting.value && !isCoarse.value,
+  onStart: () => {
+    // 框选是在既有选择上追加,不清空已选中的项
+    rubberBase = new Set(selected.value)
+  },
+  onMove: (r, host) => {
+    if (!r || !host || !rubberBase) return
+    const dirs = selectScope.value === 'dirs'
+    const hits = collectHits(
+      host,
+      dirs ? '[data-dir-path]' : '[data-prj-id]',
+      dirs ? 'dirPath' : 'prjId',
+      r,
+    )
+    selected.value = new Set([...rubberBase, ...hits])
+  },
 })
 
-function onRubberDown(scope: 'dirs' | 'projects', e: PointerEvent): void {
-  if (selectScope.value !== scope || isCoarse.value || e.button !== 0) return
-  const t = e.target as HTMLElement | null
-  // 行/卡/菜单上的按下不属于框选起点
-  if (t?.closest('.dir-row, .prj-card, .dropdown-menu, .select-bar, button, input')) return
-  // 框选覆盖层挂在所属 section 内:坐标以 section 为基准
-  const hostEl = (e.currentTarget as HTMLElement).closest('.subpage') as HTMLElement | null
-  if (!hostEl) return
-  const host = hostEl.getBoundingClientRect()
-  const startX = e.clientX - host.left
-  const startY = e.clientY - host.top
-  rubberBase = new Set(selected.value)
-  rubber.value = { x1: startX, y1: startY, x2: startX, y2: startY }
-  const move = (ev: PointerEvent) => {
-    rubber.value = { x1: startX, y1: startY, x2: ev.clientX - host.left, y2: ev.clientY - host.top }
-    const r = rubberRect()
-    if (!r || !rubberBase) return
-    const next = new Set(rubberBase)
-    const sel = `[data-${scope === 'dirs' ? 'dir-path' : 'prj-id'}]`
-    for (const el of hostEl.querySelectorAll(sel)) {
-      const box = el.getBoundingClientRect()
-      if (
-        box.left < host.left + r.left + r.width &&
-        box.right > host.left + r.left &&
-        box.top < host.top + r.top + r.height &&
-        box.bottom > host.top + r.top
-      ) {
-        next.add(scope === 'dirs' ? (el as HTMLElement).dataset.dirPath! : (el as HTMLElement).dataset.prjId!)
-      }
-    }
-    selected.value = next
-  }
-  const up = () => {
-    rubber.value = null
-    rubberBase = null
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-}
+// 切页 / 退出多选:进行中的框选作废,别把半截选框留在屏幕上
+watch([() => ws.subPage, selectScope], () => cancelRubber())
 
 /* 批量动作 */
 const confirmBatchDelete = ref(false)
@@ -656,14 +632,38 @@ function fmtDate(t: number): string {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
 }
 
-/* ---------- 卡片布局（设置页「外观」里的列数 / 高度 / 圆角） ---------- */
+/* ---------- 卡片布局（设置页「外观」与页头布局浮层调的是同一组设置） ---------- */
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${settings.projectCardColumns}, minmax(0, 1fr))`,
+  // 自适应：每张卡最窄 projectCardMinWidth，窗口放得下就多排一列；
+  // min(100%, …) 兜住窄屏——最小宽度比容器还宽时退成一列，不横向溢出
+  gridTemplateColumns:
+    settings.projectCardFlow === 'auto'
+      ? `repeat(auto-fill, minmax(min(100%, ${settings.projectCardMinWidth}px), 1fr))`
+      : `repeat(${settings.projectCardColumns}, minmax(0, 1fr))`,
 }))
 const cardStyle = computed(() => ({
-  height: `${settings.projectCardHeight}px`,
+  // 最小高度：带简介等内容多时不裁字，整行随最高的一张一起变高
+  minHeight: `${settings.projectCardHeight}px`,
   borderRadius: `${settings.projectCardRadius}px`,
 }))
+
+/** 自适应布局下项目页放宽容器：窗口越大排得下的列越多。
+ *  容器默认封顶 860px，不放宽的话桌面窗口再大列数也不变；
+ *  目录页保持原宽度，那一页是行式列表，拉宽只会显得空 */
+const cardWide = computed(
+  () => settings.projectCardFlow === 'auto' && ws.subPage === 'projects',
+)
+
+/** 页头的卡片布局浮层：切页或进入多选时收起 */
+const layoutPop = ref<InstanceType<typeof AppPopover> | null>(null)
+watch([() => ws.subPage, selectScope], () => layoutPop.value?.close())
+
+/** 已完成解码的封面：项目 id → 那一次加载的缩略图 URL。
+ *  首图更换后 URL 变了，自然回到未就绪态，等新图解码完再淡入 */
+const coverReady = reactive<Record<string, string>>({})
+function onCoverLoad(p: ProjectMeta): void {
+  coverReady[p.id] = ws.projectThumbs[p.id] ?? ''
+}
 
 /** 体积与缩略图按需刷新：工作区页面可见、项目/目录列表或相关设置变化时 */
 watch(
@@ -713,7 +713,7 @@ onMounted(() => {
       </div>
 
       <!-- ② 工作区：工作目录页 ⇄ 工作项目页 两级导航 -->
-      <div v-else key="projects" class="projects-wrap" ref="projectsWrap">
+      <div v-else key="projects" class="projects-wrap" ref="projectsWrap" :class="{ wide: cardWide }">
         <Transition
           :name="navDir === 'push' ? 'wsp-push' : 'wsp-pop'"
           @enter="onWspEnter"
@@ -721,7 +721,12 @@ onMounted(() => {
           @after-leave="onWspAfterLeave"
         >
           <!-- 页面 ①：工作目录（列表式管理，点击行进入该项目目录的工作项目页） -->
-          <section v-if="fsAvailable && ws.subPage === 'dirs'" key="dirs" class="card grow subpage">
+          <section
+            v-if="fsAvailable && ws.subPage === 'dirs'"
+            key="dirs"
+            class="card grow subpage"
+            @pointerdown="onRubberDown"
+          >
             <header class="sec-head">
               <div class="sec-title">
                 <FolderOpen :size="15" />
@@ -785,7 +790,7 @@ onMounted(() => {
                 <X :size="12" />
               </button>
             </div>
-            <ul v-if="filteredDirs.length" class="dir-list" @pointerdown="onRubberDown('dirs', $event)">
+            <ul v-if="filteredDirs.length" class="dir-list">
               <li
                 v-for="d in filteredDirs"
                 :key="d.path"
@@ -845,7 +850,7 @@ onMounted(() => {
           </section>
 
           <!-- 页面 ②：工作项目（返回可回工作目录页；安卓侧滑返回同一层级） -->
-          <section v-else key="projects" class="card grow subpage">
+          <section v-else key="projects" class="card grow subpage" @pointerdown="onRubberDown">
             <template v-if="fsAvailable && ws.dir">
               <header class="sec-head">
                 <div class="sec-title">
@@ -878,9 +883,20 @@ onMounted(() => {
                     <AppButton size="sm" variant="ghost" @click="enterSelect('projects')">
                       <SquareDashed :size="13" />{{ t('多选') }}
                     </AppButton>
-                    <AppButton size="sm" variant="ghost" @click="importOpen = true">
+                    <AppButton size="sm" @click="importOpen = true">
                       <ArchiveRestore :size="13" />{{ t('导入项目') }}
                     </AppButton>
+                    <!-- 卡片布局：就地调节列数 / 高度 / 圆角，边调边看，不必进设置页 -->
+                    <AppPopover ref="layoutPop" align="right" :width="296" :title="t('卡片布局')" :label="t('卡片布局')">
+                      <template #trigger>
+                        <!-- span 只做视觉：AppPopover 外层已是 button，插槽内不可再嵌 button，
+                             可访问名由 label 属性给到外层按钮 -->
+                        <span class="icon-tool" aria-hidden="true">
+                          <LayoutGrid :size="14" />
+                        </span>
+                      </template>
+                      <ProjectCardLayoutPanel />
+                    </AppPopover>
                   </template>
                 </div>
               </header>
@@ -914,12 +930,7 @@ onMounted(() => {
               </AppButton>
             </div>
 
-            <div
-              v-if="filteredProjects.length"
-              class="grid"
-              :style="gridStyle"
-              @pointerdown="onRubberDown('projects', $event)"
-            >
+            <div v-if="filteredProjects.length" class="grid" :style="gridStyle">
               <!-- div[role=button]：卡片内要挂操作菜单，button 不能嵌套 button -->
               <div
                 v-for="p in filteredProjects"
@@ -938,12 +949,17 @@ onMounted(() => {
                 @contextmenu.prevent="openProjectMenu(p, $event.clientX, $event.clientY)"
                 v-on="prjPress"
               >
-                <div
+                <!-- 首图封面：解码完成（load）前保持透明，之后非线性淡入 -->
+                <img
                   v-if="settings.projectCardStyle === 'thumbnail' && ws.projectThumbs[p.id]"
                   class="prj-cover"
-                  :style="{ backgroundImage: `url(${ws.projectThumbs[p.id]})` }"
+                  :class="{ loaded: coverReady[p.id] === ws.projectThumbs[p.id] }"
+                  :src="ws.projectThumbs[p.id]"
+                  alt=""
+                  decoding="async"
                   aria-hidden="true"
-                ></div>
+                  @load="onCoverLoad(p)"
+                />
                 <div
                   v-if="settings.projectCardStyle === 'thumbnail' && ws.projectThumbs[p.id]"
                   class="prj-wash"
@@ -1640,6 +1656,8 @@ h1 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  /* 图标与文字整组锚在左下角，上方与右侧留给首图 */
+  justify-content: flex-end;
   gap: 3px;
   padding: 14px 14px 12px;
   border-radius: var(--r-m);
@@ -1660,23 +1678,33 @@ h1 {
 .prj-card:active {
   transform: scale(0.98);
 }
-/* 缩略图卡片：首图铺底，自左上到右下渐显；左上留给图标与文字 */
+/* 首图封面：铺满卡片。解码完成前保持透明，loaded 后用 animation 淡入——
+   入场是一次性的（结束值即普通声明值，不用 forwards 锁住），
+   之后的悬停明暗才交给下面的 transition */
 .prj-cover {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
   opacity: 0.82;
   transform: scale(1);
   transform-origin: center;
-  -webkit-mask-image: linear-gradient(135deg, transparent 0%, #000 100%);
-  mask-image: linear-gradient(135deg, transparent 0%, #000 100%);
   transition:
-    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity var(--dur) var(--ease-soft),
+    transform 640ms var(--ease-soft);
   pointer-events: none;
+}
+.prj-cover.loaded {
+  animation: cover-in 620ms var(--ease-soft);
+}
+@keyframes cover-in {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+  }
 }
 .prj-card.style-thumbnail:hover .prj-cover {
   opacity: 1;
@@ -1688,28 +1716,46 @@ h1 {
   position: relative;
   z-index: 2;
 }
-/* 压在封面之上、文字之下的左上渐隐层：首图内容再花，名称与统计也有底。
-   前 38% 用实色页面底铺满（文字都落在这一段），随后渐隐到 78%，
-   右下仍保留首图的不透明度渐变观感 */
+/* 压在封面之上、文字之下的两层轴对齐渐变：自底向上（底边整条压暗，承住
+   左下角的文字；按固定像素贴合文字组，卡片再高也只压住下方这一带）+
+   自左向右（文字区再深一点，右上角留给照片）。
+   不能用固定角度的对角渐变：它的等值线恒为 45°，宽卡片上会一路盖到底边
+   左侧，照片在底部显示不出来（「卡片底部有缝隙」的来源） */
 .prj-wash {
   position: absolute;
   inset: 0;
   z-index: 1;
+  /* 承住文字的功能性压暗层，不是氛围装饰：底边必须整条不透明，照片再花也要保证名称可读 */
+  /* deslop-ignore-next-line 06 */
   background: linear-gradient(
-    135deg,
-    var(--bg) 0%,
-    var(--bg) 38%,
-    color-mix(in srgb, var(--bg) 62%, transparent) 58%,
-    transparent 78%
-  );
+      to top,
+      var(--bg) 0,
+      var(--bg) 48px,
+      color-mix(in srgb, var(--bg) 72%, transparent) 74px,
+      color-mix(in srgb, var(--bg) 36%, transparent) 100px,
+      transparent 128px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--bg) 62%, transparent) 0%,
+      color-mix(in srgb, var(--bg) 22%, transparent) 48%,
+      transparent 78%
+    );
   pointer-events: none;
 }
+/* 图标盒固定 17px：自定义 emoji 与默认线性图标同尺寸，不因字体回落忽大忽小 */
 .prj-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
   color: var(--accent);
   margin-bottom: 4px;
 }
 .prj-icon.emoji {
-  font-size: calc(26px * var(--ui-zoom, 1));
+  font-size: 17px;
+  line-height: 1;
 }
 .prj-name {
   font-size: calc(13px * var(--ui-zoom, 1));
@@ -1801,6 +1847,11 @@ h1 {
 .projects-wrap {
   position: relative;
 }
+/* 自适应布局的项目页：容器随窗口放宽，列数由窗口宽度决定
+   （上限防超宽屏一行排太多，卡片再小也有最小宽度兜底） */
+.projects-wrap.wide {
+  width: min(1240px, 100%);
+}
 .wsp-push-enter-active,
 .wsp-push-leave-active,
 .wsp-pop-enter-active,
@@ -1867,6 +1918,23 @@ h1 {
   background: var(--hover);
 }
 .back-btn:active {
+  transform: scale(0.94);
+}
+/* 页头的图标按钮（卡片布局）：与返回按钮同尺寸、同悬停 */
+.icon-tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--text-2);
+  transition: color var(--dur-hover) var(--ease-soft), background var(--dur-hover) var(--ease-soft);
+}
+.icon-tool:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.icon-tool:active {
   transform: scale(0.94);
 }
 .cur-dir {

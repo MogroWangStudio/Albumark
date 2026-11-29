@@ -175,18 +175,11 @@ const messages: Record<string, string> = {
 
   // 工作项目卡片与工作区体积
   "工作项目卡片": "Project cards",
-  "缩略图卡片用项目第一张照片做背景，自左上到右下渐显；纯净卡片为旧版样式":
-    "Thumbnail cards use the project's first photo as a background, fading in from the top-left to the bottom-right; plain cards are the previous style",
   "缩略图卡片": "Thumbnail card",
   "纯净卡片": "Plain card",
-  "卡片列数": "Card columns",
-  "工作项目卡片一行显示几个；列数越多，卡片越窄":
-    "How many project cards appear per row; more columns make cards narrower",
   "列数": "Columns",
   "{0} 列": "{0} columns",
-  "卡片高度": "Card height",
   "高度": "Height",
-  "卡片圆角": "Card corner radius",
   "圆角": "Corner radius",
   "显示文件大小": "Show file size",
   "在工作目录与工作项目卡片上显示占用体积；关闭后不再扫描磁盘":
@@ -207,6 +200,11 @@ const messages: Record<string, string> = {
   "旧版遗留数据 {0}": "Leftover data from older versions {0}",
   "本地存储已用 {0} / 配额 {1}": "Local storage used {0} / quota {1}",
   "水印配置与模板保存在软件本地存储中，图片素材以内嵌方式占用这部分空间。": "Watermark configurations and templates are kept in the app's local storage; image assets are embedded there and take up this space.",
+  "卡片样式": "Card style",
+  "布局": "Layout",
+  "固定列数": "Fixed columns",
+  "卡片最小宽度": "Minimum card width",
+  "缩略图卡片用项目首图铺底：照片在上方完整露出，名称与图标贴在左下角；纯净卡片为纯色底。布局可选固定列数，或按窗口宽度自适应排满": "Thumbnail cards use the project's first photo as a backdrop: the photo shows in full at the top while the name and icon sit at the bottom-left; plain cards use a solid fill. Layout can use a fixed column count or fill the window width automatically",
 }
 
 export default messages
