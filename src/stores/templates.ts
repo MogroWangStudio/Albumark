@@ -7,7 +7,9 @@ import { makeBackgroundLayer, makeBorderLayer, makeTextLayer, useWatermarkStore 
 import { toast } from './toast'
 import { migrateOffsetsToPx, type WatermarkTemplate } from '@/types/watermark'
 
-const PERSIST_KEY = 'albumark.templates.v2'
+const PERSIST_KEY = 'albumark.templates.v3'
+/** v2：模板数组（无文件夹）；读取后迁移到 v3 */
+const PERSIST_KEY_V2 = 'albumark.templates.v2'
 /** 旧版模板存储键：偏移按长边百分比存储，读取后一次性迁移为固定像素 */
 const LEGACY_TEMPLATES_KEY = 'albumark.templates.v1'
 /** 旧版「水印预设」存储键：并入模板库后移除 */
@@ -15,13 +17,28 @@ const LEGACY_PRESETS_KEY = 'albumark.presets.v1'
 /** 单个模板的体积上限（assets 以 dataUrl 内嵌） */
 const SIZE_LIMIT = 4_500_000
 
+/** 模板文件夹：模板可以归到某个文件夹里分类，文件夹本身只有名字 */
+export interface TemplateFolder {
+  id: string
+  name: string
+}
+
 interface SavedTemplate {
   id: string
   name: string
   createdAt: number
   updatedAt?: number
+  /** 所属文件夹；缺省 = 根目录 */
+  folderId?: string
   layers: WatermarkTemplate['layers']
   assets: WatermarkTemplate['assets']
+}
+
+/** v3 存档结构：模板 + 文件夹 + 内置模板的归属（内置模板本身只读，只记它被放进了哪个文件夹） */
+interface TemplateStoreFile {
+  templates: SavedTemplate[]
+  folders: TemplateFolder[]
+  builtinFolder: Record<string, string>
 }
 
 /** 内置模板：每次应用生成全新 id，避免跨图状态串扰。 */
@@ -164,8 +181,23 @@ function migrateTemplateLayers(tpl: SavedTemplate): SavedTemplate {
   return { ...tpl, layers: tpl.layers.map(migrateOffsetsToPx) }
 }
 
+/** 读存档：v3 直接读；v2 数组迁移成「无文件夹」；更旧的两个键按原逻辑并入 */
+function loadStore(): TemplateStoreFile {
+  const empty: TemplateStoreFile = { templates: [], folders: [], builtinFolder: {} }
+  const v3 = loadJson<TemplateStoreFile | null>(PERSIST_KEY, null)
+  if (v3 && Array.isArray(v3.templates)) {
+    return {
+      templates: v3.templates,
+      folders: Array.isArray(v3.folders) ? v3.folders : [],
+      builtinFolder: v3.builtinFolder && typeof v3.builtinFolder === 'object' ? v3.builtinFolder : {},
+    }
+  }
+  const migrated = { ...empty, templates: loadSaved() }
+  return migrated
+}
+
 function loadSaved(): SavedTemplate[] {
-  let saved = loadJson<SavedTemplate[]>(PERSIST_KEY, [])
+  let saved = loadJson<SavedTemplate[]>(PERSIST_KEY_V2, [])
   if (!Array.isArray(saved)) saved = []
   if (!saved.length) {
     // 旧版模板键（偏移按长边百分比存储）：读出后迁移并移除
@@ -189,7 +221,11 @@ function loadSaved(): SavedTemplate[] {
 
 export const useTemplatesStore = defineStore('templates', () => {
   const wm = useWatermarkStore()
-  const saved = ref<SavedTemplate[]>(loadSaved())
+  const initial = loadStore()
+  const saved = ref<SavedTemplate[]>(initial.templates)
+  const folders = ref<TemplateFolder[]>(initial.folders)
+  /** 内置模板的归属文件夹（内置模板只读，只记录被放进了哪个文件夹） */
+  const builtinFolder = ref<Record<string, string>>(initial.builtinFolder)
 
   const all = computed<WatermarkTemplate[]>(() => [
     ...builtinTemplates(),
@@ -202,9 +238,83 @@ export const useTemplatesStore = defineStore('templates', () => {
   ])
 
   function persist(): void {
-    if (!saveJson(PERSIST_KEY, saved.value)) {
-      toast(t('模板过大，仅保存到本次会话'), 'error')
+    const data: TemplateStoreFile = {
+      templates: saved.value,
+      folders: folders.value,
+      builtinFolder: builtinFolder.value,
     }
+    if (!saveJson(PERSIST_KEY, data)) {
+      toast(t('模板过大，仅保存到本次会话'), 'error')
+      return
+    }
+    // v3 写成功之后才清掉 v2：写入失败时旧存档仍是唯一副本，不能先删
+    try {
+      if (window.localStorage.getItem(PERSIST_KEY_V2)) window.localStorage.removeItem(PERSIST_KEY_V2)
+    } catch {
+      /* 清不掉也不影响正确性：读取永远以 v3 优先 */
+    }
+  }
+
+  /* ---------- 文件夹 ---------- */
+
+  /** 内置模板的 id 全部以 builtin- 开头：判断归属时不必重建整份内置清单 */
+  function isBuiltinId(id: string): boolean {
+    return id.startsWith('builtin-')
+  }
+
+  /** 模板的所属文件夹（内置模板查 builtinFolder，自建模板查自身字段） */
+  function folderOf(id: string): string | null {
+    if (isBuiltinId(id)) return builtinFolder.value[id] ?? null
+    return saved.value.find((s) => s.id === id)?.folderId ?? null
+  }
+
+  /** 某个文件夹里的全部模板（内置在前，自建在后，与根目录一致） */
+  function inFolder(folderId: string | null): WatermarkTemplate[] {
+    return all.value.filter((tpl) => (folderOf(tpl.id) ?? null) === folderId)
+  }
+
+  function createFolder(rawName: string): string {
+    const name = rawName.trim() || t('未命名文件夹')
+    const f: TemplateFolder = { id: uid(), name }
+    folders.value = [...folders.value, f]
+    persist()
+    return f.id
+  }
+
+  function renameFolder(id: string, rawName: string): void {
+    const name = rawName.trim()
+    if (!name) return
+    folders.value = folders.value.map((f) => (f.id === id ? { ...f, name } : f))
+    persist()
+  }
+
+  /** 删文件夹：里面的模板回到根目录，不连带删除模板本身 */
+  function removeFolder(id: string): void {
+    folders.value = folders.value.filter((f) => f.id !== id)
+    saved.value = saved.value.map((s) =>
+      s.folderId === id ? { ...s, folderId: undefined } : s,
+    )
+    const bf = { ...builtinFolder.value }
+    for (const [tplId, fid] of Object.entries(bf)) if (fid === id) delete bf[tplId]
+    builtinFolder.value = bf
+    persist()
+  }
+
+  /** 批量归类：内置模板只记归属（不改只读数据），自建模板写自身字段 */
+  function moveToFolder(ids: string[], folderId: string | null): void {
+    const set = new Set(ids)
+    const bf = { ...builtinFolder.value }
+    for (const id of set) {
+      if (!isBuiltinId(id)) continue
+      if (folderId) bf[id] = folderId
+      else delete bf[id]
+    }
+    builtinFolder.value = bf
+    saved.value = saved.value.map((s) => {
+      if (!set.has(s.id)) return s
+      return folderId ? { ...s, folderId } : { ...s, folderId: undefined }
+    })
+    persist()
   }
 
   /** 序列化体积超限（含序列化抛错）时返回 true，调用方放弃保存 */
@@ -324,5 +434,24 @@ export const useTemplatesStore = defineStore('templates', () => {
     wm.applySerialized(tpl.layers, tpl.assets)
   }
 
-  return { saved, all, get, save, update, rename, duplicate, importTemplate, remove, apply }
+  return {
+    saved,
+    folders,
+    builtinFolder,
+    all,
+    get,
+    save,
+    update,
+    rename,
+    duplicate,
+    importTemplate,
+    remove,
+    apply,
+    folderOf,
+    inFolder,
+    createFolder,
+    renameFolder,
+    removeFolder,
+    moveToFolder,
+  }
 })

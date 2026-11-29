@@ -50,7 +50,9 @@
    画幅 cover 裁切（可恢复内置样张），按工作项目隔离，内置模板 7 个，
    面板与工作室均可保存自制模板；模板库支持 **zip 单文件导入 / 导出**
    （描述文件 `albumark-watermark.json` + 水印数据 `watermark.json` + `assets/`），
-   卡片与编辑页头都有显式导出入口；选中水印显示**四角缩放 / 顶部旋转手柄**
+   卡片右下角常驻导出按钮、编辑页头也有显式入口；**模板库可建文件夹分类**
+   （内置模板也能归类，只记归属），**多选 / 框选后可批量移到文件夹或删除**
+   （内置不可删）；选中水印显示**四角缩放 / 顶部旋转手柄**
 4. **快速辑录 + 预览画布**：Worker 分层渲染、切图保持缩放、方向键切图、
    自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`，选中水印时顶部
    带水印快捷指令组）、性能档位；**左键框选水印 / 整组拖动 / 空格+左键平移**
@@ -121,7 +123,7 @@
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
-  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-11-29 实测），复扫不新增即通过（文档里作为功能示例的 emoji 不计入）；
+  kill-ai-slop 基线为 src 范围 5 组 33 hits（2026-11-29 实测，用 --json 取完整命中，文字报告会截断），复扫不新增即通过（文档里作为功能示例的 emoji 不计入）；
   圆形控件沿用 `deslop-ignore-next-line 19` 钉住
 - **自定义锚点几何（动水印定位前必读）**：`core/layout.ts` 的 `layerAnchor`
   是锚点解析的唯一入口；`measureLayer` / `layerPivot` 多了一个 `layers` 参数，
@@ -161,6 +163,14 @@
   assets/ 开头、含 ..、解压总量上限）；导入只认描述文件，**不再读取 `.amwm`
   或裸 manifest.json**。导入走 `templates.importTemplate`，会重映射素材 id
   （全局素材表按 id 共用，同名不同内容会互相顶掉），卡片体积直接用打包字节数
+- **模板库文件夹与多选**：存档是 `albumark.templates.v3 =
+  { templates, folders, builtinFolder }`（v2 数组自动迁移；**v3 写成功后才删
+  v2**，避免写失败丢档）。内置模板**只读**，归类时只在 `builtinFolder`
+  里记 `模板 id → 文件夹 id`；判断是否内置用 **id 前缀 `builtin-`**
+  （`folderOf` 不重建整份内置清单）。删文件夹只清归属，模板回根目录。
+  `TemplateManager.vue` 的多选 / 框选复用 `core/rubberband.ts`
+  （卡片带 `data-tpl-id`，宿主是 `.board`）；批量删除只处理非内置模板，
+  全为内置时删除按钮禁用
 - **界面国际化**：文案以中文原文为键，缺翻译自动回落，绝不出现裸键名。
   组件里 `import { useI18n } from '@/i18n'; const { t } = useI18n()`，模板
   `{{ t('中文') }}`；store/core 用 `import { t } from '@/i18n'`。带变量写成
