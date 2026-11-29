@@ -465,6 +465,46 @@ function redraw(): void {
     }
     ctx.restore()
   }
+
+  // 多选：其余成员各一圈细框；框选进行中再画选框本身（都在照片坐标系里）
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffa72f'
+  const multiSel = wm.selection
+  if (multiSel.size > 1) {
+    ctx.save()
+    ctx.translate(photoX, photoY)
+    ctx.strokeStyle = accent
+    ctx.globalAlpha = 0.55
+    ctx.lineWidth = 1 / fit
+    for (const l of resolved) {
+      if (!multiSel.has(l.id) || l.id === wm.selectedId) continue
+      if (l.type === 'border' || l.type === 'background') continue
+      const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, resolved)
+      ctx.save()
+      ctx.translate(b.cx, b.cy)
+      ctx.rotate((b.rotation * Math.PI) / 180)
+      ctx.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+  if (gesture.type === 'marquee' && gesture.armed) {
+    const g = gesture
+    ctx.save()
+    ctx.translate(photoX, photoY)
+    const mx = Math.min(g.x0, g.x1)
+    const my = Math.min(g.y0, g.y1)
+    const mw = Math.abs(g.x1 - g.x0)
+    const mh = Math.abs(g.y1 - g.y0)
+    ctx.fillStyle = accent
+    ctx.globalAlpha = 0.1
+    ctx.fillRect(mx, my, mw, mh)
+    ctx.globalAlpha = 0.9
+    ctx.strokeStyle = accent
+    ctx.lineWidth = 1 / fit
+    ctx.setLineDash([5 / fit, 4 / fit])
+    ctx.strokeRect(mx, my, mw, mh)
+    ctx.restore()
+  }
   vmap.scale = fit
   // 指针换算基于水印坐标系原点（始终是照片区域原点）
   vmap.ox = ox + photoX * fit
@@ -597,7 +637,17 @@ const pointers = new Map<number, PointerState>()
 
 type Gesture =
   | { type: 'idle' }
-  | { type: 'layer'; id: string; startClient: { x: number; y: number }; startCx: number; startCy: number }
+  | {
+      type: 'layer'
+      id: string
+      /** 整组拖动时的全部成员（含主层） */
+      group: string[]
+      startClient: { x: number; y: number }
+      startCx: number
+      startCy: number
+      /** 每个成员的起始 pivot：整组按同一位移写回 */
+      starts: { id: string; cx: number; cy: number }[]
+    }
   | {
       type: 'scale'
       id: string
@@ -621,6 +671,17 @@ type Gesture =
       startZoom: number
       startMid: { x: number; y: number }
       startPan: { x: number; y: number }
+    }
+  /** 框选：起点与当前点都在水印坐标系（照片区域） */
+  | {
+      type: 'marquee'
+      x0: number
+      y0: number
+      x1: number
+      y1: number
+      base: string[]
+      armed: boolean
+      startClient: { x: number; y: number }
     }
 
 let gesture: Gesture = { type: 'idle' }
@@ -730,22 +791,71 @@ function onPointerDown(e: PointerEvent): void {
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
     const box = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, list)
     if (hitTest(box, p.x, p.y)) {
-      wm.selectedId = l.id
+      // 命中已在选中集合里的层：整组拖动；否则单选它
+      const sel = wm.selection
+      const group = sel.has(l.id) && sel.size > 1 ? [...sel] : [l.id]
+      if (!sel.has(l.id) || sel.size === 1) wm.selectOnly(l.id)
       const c = layerPivot(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
       dragSnap = { x: null, y: null }
       gesture = {
         type: 'layer',
         id: l.id,
+        group,
         startClient: { x: e.clientX, y: e.clientY },
         startCx: c.x,
         startCy: c.y,
+        starts: groupStarts(group),
       }
       grabbing.value = true
       return
     }
   }
-  wm.selectedId = null
-  gesture = { type: 'pan', startPan: { x: viewPan.x, y: viewPan.y }, startClient: { x: e.clientX, y: e.clientY } }
+  // 空白处左键：起框（框到即多选）；未越过阈值松手则视为空白点击、清空选中
+  dragSnap = { x: null, y: null }
+  gesture = {
+    type: 'marquee',
+    x0: p.x,
+    y0: p.y,
+    x1: p.x,
+    y1: p.y,
+    base: [...wm.selection],
+    armed: false,
+    startClient: { x: e.clientX, y: e.clientY },
+  }
+}
+
+/** 整组拖动的成员起始 pivot：跳过绑定到组内父级的子图层（跟随父级走） */
+function groupStarts(ids: string[]): { id: string; cx: number; cy: number }[] {
+  const list = resolvedLayers()
+  const set = new Set(ids)
+  const out: { id: string; cx: number; cy: number }[] = []
+  for (const id of ids) {
+    const l = wm.editTarget().find((x) => x.id === id)
+    if (!l || l.type === 'border' || l.type === 'background') continue
+    if (l.anchorMode === 'layer' && l.anchorParentId && set.has(l.anchorParentId)) continue
+    const c = layerPivot(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
+    out.push({ id, cx: c.x, cy: c.y })
+  }
+  return out
+}
+
+/** 框选命中：与选框相交的文本 / 图片图层（用旋转后包围盒做粗判） */
+function marqueeHits(x0: number, y0: number, x1: number, y1: number): string[] {
+  const list = resolvedLayers()
+  const left = Math.min(x0, x1)
+  const right = Math.max(x0, x1)
+  const top = Math.min(y0, y1)
+  const bottom = Math.max(y0, y1)
+  const out: string[] = []
+  for (const l of list) {
+    if (l.type === 'border' || l.type === 'background' || !l.visible) continue
+    const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, list)
+    const rad = (b.rotation * Math.PI) / 180
+    const hw = (Math.abs(b.w * Math.cos(rad)) + Math.abs(b.h * Math.sin(rad))) / 2
+    const hh = (Math.abs(b.w * Math.sin(rad)) + Math.abs(b.h * Math.cos(rad))) / 2
+    if (b.cx + hw > left && b.cx - hw < right && b.cy + hh > top && b.cy - hh < bottom) out.push(l.id)
+  }
+  return out
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -835,12 +945,32 @@ function onPointerMove(e: PointerEvent): void {
         }
       }
     }
-    const a = layerAnchor(layer, wmSpace.w, wmSpace.h, 1, resolvedLayers(), measureContext())
-    // 拖动中浮点平滑，松手（onPointerUp）统一取整
-    wm.update(layer.id, {
-      offsetX: cx - a.x,
-      offsetY: cy - a.y,
-    })
+    // 整组拖动：所有成员按主拖动层同一位移写回（吸附只跟主层）
+    const dx = cx - gesture.startCx
+    const dy = cy - gesture.startCy
+    const list = resolvedLayers()
+    for (const s of gesture.starts) {
+      const l = wm.editTarget().find((x) => x.id === s.id)
+      if (!l || l.type === 'border' || l.type === 'background') continue
+      const a = layerAnchor(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
+      // 拖动中浮点平滑，松手（onPointerUp）统一取整
+      wm.update(s.id, {
+        offsetX: s.cx + dx - a.x,
+        offsetY: s.cy + dy - a.y,
+      })
+    }
+    return
+  }
+
+  if (gesture.type === 'marquee') {
+    if (!gesture.armed && Math.hypot(e.clientX - gesture.startClient.x, e.clientY - gesture.startClient.y) < 4) {
+      return
+    }
+    gesture.armed = true
+    const p = toImagePx(e.clientX, e.clientY)
+    gesture.x1 = p.x
+    gesture.y1 = p.y
+    redraw()
     return
   }
 
@@ -864,6 +994,25 @@ function onPointerMove(e: PointerEvent): void {
     )
     redraw()
   }
+}
+
+/** 拖动结束：整组每个成员各自取整落库 */
+function settleLayerDrag(g: Extract<Gesture, { type: 'layer' }>): void {
+  for (const id of g.group) {
+    const l = wm.editTarget().find((x) => x.id === id)
+    if (!l || !('offsetX' in l) || !('offsetY' in l)) continue
+    wm.update(id, { offsetX: Math.round(l.offsetX), offsetY: Math.round(l.offsetY) })
+  }
+}
+
+/** 框选松手：越过阈值则把相交图层设为选中，否则清空选中 */
+function settleMarquee(g: Extract<Gesture, { type: 'marquee' }>): void {
+  if (!g.armed) {
+    wm.clearSelection()
+    return
+  }
+  const hits = marqueeHits(g.x0, g.y0, g.x1, g.y1)
+  wm.selectMany([...new Set([...g.base, ...hits])])
 }
 
 function settleHandleGesture(g: Gesture): void {
@@ -906,25 +1055,29 @@ function onPointerUp(e: PointerEvent): void {
   if (pointers.size > 0) {
     if (g.type === 'layer') {
       // 多指接管：本手势结束，位移量取整落库
-      const l = wm.editTarget().find((x) => x.id === g.id)
-      if (l && 'offsetX' in l && 'offsetY' in l) {
-        wm.update(g.id, { offsetX: Math.round(l.offsetX), offsetY: Math.round(l.offsetY) })
-      }
+      settleLayerDrag(g)
+    } else if (g.type === 'marquee') {
+      settleMarquee(g)
     } else settleHandleGesture(g)
-    if (g.type === 'layer' || g.type === 'scale' || g.type === 'rotate') {
+    if (g.type === 'layer' || g.type === 'scale' || g.type === 'rotate' || g.type === 'marquee') {
       gesture = { type: 'idle' }
       grabbing.value = false
     }
     return
   }
 
+  if (g.type === 'marquee') {
+    settleMarquee(g)
+    grabbing.value = false
+    gesture = { type: 'idle' }
+    redraw()
+    return
+  }
+
   if (g.type === 'layer') {
     grabbing.value = false
     // 拖动中浮点平滑，结束时取整落库
-    const l = wm.editTarget().find((x) => x.id === g.id)
-    if (l && 'offsetX' in l && 'offsetY' in l) {
-      wm.update(g.id, { offsetX: Math.round(l.offsetX), offsetY: Math.round(l.offsetY) })
-    }
+    settleLayerDrag(g)
   }
   settleHandleGesture(g)
   if (g.type === 'scale' || g.type === 'rotate') grabbing.value = false

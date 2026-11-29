@@ -6,6 +6,8 @@ export interface ContextMenuItem {
   label: string
   danger?: boolean
   disabled?: boolean
+  /** 分隔线：只占位、不可点（同组动作之间用它分组）；label 与 action 留空占位 */
+  separator?: boolean
   action: () => void
 }
 
@@ -72,8 +74,9 @@ onBeforeUnmount(() => {
 })
 
 function pick(item: ContextMenuItem): void {
+  if (item.separator) return
   emit('close')
-  item.action()
+  item.action?.()
 }
 </script>
 
@@ -91,11 +94,11 @@ function pick(item: ContextMenuItem): void {
           v-for="item in state.items"
           :key="item.label"
           class="ctx-item"
-          :class="{ danger: item.danger }"
-          :disabled="item.disabled"
+          :class="{ danger: item.danger, sep: item.separator }"
+          :disabled="item.disabled || item.separator"
           @click="pick(item)"
         >
-          {{ item.label }}
+          {{ item.separator ? '' : item.label }}
         </button>
       </div>
     </Transition>
@@ -131,6 +134,16 @@ function pick(item: ContextMenuItem): void {
 }
 .ctx-item:disabled {
   opacity: 0.4;
+}
+/* 分隔线：一条细线，不占按钮的悬停态 */
+.ctx-item.sep {
+  height: 1px;
+  min-height: 1px;
+  padding: 0;
+  margin: 4px 6px;
+  background: var(--line);
+  opacity: 1;
+  pointer-events: none;
 }
 
 .ctx-enter-active,

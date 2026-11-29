@@ -305,7 +305,30 @@ function applyPreset(v: number | 'fit'): void {
   else setZoom(v)
 }
 
-defineExpose({ fitView, setZoom, resetView })
+/**
+ * 把选中的水印图层对齐到照片中线（右键「水平 / 垂直居中」用）。
+ * 定位点 = 锚点 + 偏移，这里按当前像素尺度反算出让 pivot 落在中线上的 offset。
+ */
+function centerSelected(axis: 'x' | 'y'): void {
+  const region = wmRect()
+  const list = resolvedLayers()
+  const pxScale = overlayPxScale()
+  const ids = [...wm.selection]
+  for (const id of ids) {
+    const l = wm.editTarget().find((x) => x.id === id)
+    if (!l || l.type === 'border' || l.type === 'background') continue
+    const a = layerAnchor(l, region.w, region.h, pxScale, list, measureContext())
+    const mid = axis === 'x' ? region.w / 2 : region.h / 2
+    const patch =
+      axis === 'x'
+        ? { offsetX: Math.round((mid - a.x) / pxScale) }
+        : { offsetY: Math.round((mid - a.y) / pxScale) }
+    wm.update(id, patch)
+  }
+  scheduleOverlay()
+}
+
+defineExpose({ fitView, setZoom, resetView, centerSelected })
 
 function closeZoomMenu(): void {
   zoomMenuOpen.value = false
@@ -961,7 +984,66 @@ function drawOverlay(): void {
     ctx.restore()
   }
 
+  // 多选：其余成员各一圈细框；框选进行中再画选框本身
+  drawGroupBoxes(ctx, { x: wmRect.x, y: wmRect.y, w: wmRect.w, h: wmRect.h }, scale)
+  if (gesture.type === 'marquee' && gesture.armed) {
+    const g = gesture
+    ctx.save()
+    ctx.translate(wmRect.x, wmRect.y)
+    drawMarquee(
+      ctx,
+      {
+        x: Math.min(g.x0, g.x1),
+        y: Math.min(g.y0, g.y1),
+        w: Math.abs(g.x1 - g.x0),
+        h: Math.abs(g.y1 - g.y0),
+      },
+      scale,
+    )
+    ctx.restore()
+  }
+
   updateSelRect()
+}
+
+/** 框选进行中的选框（水印坐标系里画，随照片区域偏移） */
+function drawMarquee(ctx: CanvasRenderingContext2D, rect: { x: number; y: number; w: number; h: number }, scale: number): void {
+  const accent = accentCss()
+  ctx.save()
+  ctx.fillStyle = accent
+  ctx.globalAlpha = 0.1
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
+  ctx.globalAlpha = 0.9
+  ctx.strokeStyle = accent
+  ctx.lineWidth = 1 / scale
+  ctx.setLineDash([5 / scale, 4 / scale])
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h)
+  ctx.restore()
+}
+
+/** 多选成员框：选中集合里除主选中项之外的图层，各画一圈细框 */
+function drawGroupBoxes(ctx: CanvasRenderingContext2D, region: { x: number; y: number; w: number; h: number }, scale: number): void {
+  const sel = wm.selection
+  if (sel.size < 2) return
+  const primary = wm.selectedId
+  const list = resolvedLayers()
+  const accent = accentCss()
+  ctx.save()
+  ctx.translate(region.x, region.y)
+  ctx.strokeStyle = accent
+  ctx.globalAlpha = 0.55
+  ctx.lineWidth = 1 / scale
+  for (const l of list) {
+    if (!sel.has(l.id) || l.id === primary) continue
+    if (l.type === 'border' || l.type === 'background') continue
+    const b = measureLayer(l, region.w, region.h, measureContext(), overlayPxScale(), list)
+    ctx.save()
+    ctx.translate(b.cx, b.cy)
+    ctx.rotate((b.rotation * Math.PI) / 180)
+    ctx.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h)
+    ctx.restore()
+  }
+  ctx.restore()
 }
 
 /** 裁剪覆盖层：框外压暗、三分网格、白色边框与角标、裁剪后像素尺寸。 */
@@ -1346,7 +1428,18 @@ const pointers = new Map<number, PointerState>()
 
 type Gesture =
   | { type: 'idle' }
-  | { type: 'layer'; id: string; startClient: { x: number; y: number }; startCx: number; startCy: number }
+  | {
+      type: 'layer'
+      /** 主拖动层 */
+      id: string
+      /** 整组拖动时的全部成员（含主层）；单选时只有它自己 */
+      group: string[]
+      startClient: { x: number; y: number }
+      startCx: number
+      startCy: number
+      /** 整组拖动：每个成员的起始 pivot，松手前都按同一位移写回 */
+      starts: { id: string; cx: number; cy: number }[]
+    }
   | { type: 'photo'; id: string; startClient: { x: number; y: number }; startX: number; startY: number }
   | { type: 'pan'; startPan: { x: number; y: number }; startClient: { x: number; y: number } }
   | {
@@ -1363,11 +1456,46 @@ type Gesture =
       startNx: number
       startNy: number
     }
+  /** 框选：起点与当前点都在水印坐标系（照片区域） */
+  | {
+      type: 'marquee'
+      x0: number
+      y0: number
+      x1: number
+      y1: number
+      /** 起始已选中的图层（框选是在它上面追加/替换） */
+      base: string[]
+      /** 是否已越过起框阈值 */
+      armed: boolean
+      /** 按下时的客户端坐标，用于判断阈值 */
+      startClient: { x: number; y: number }
+    }
 
 type CropHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'move'
 
 let gesture: Gesture = { type: 'idle' }
 let lastTap: { t: number; x: number; y: number } | null = null
+
+/**
+ * 空格键按下时左键拖动 = 平移视图：左键在画布上现在用于框选，
+ * 平移改由中键 / 空格 + 左键 / 触控板承担
+ */
+const spaceHeld = ref(false)
+function onSpaceDown(e: KeyboardEvent): void {
+  if (e.code !== 'Space') return
+  const t = e.target as HTMLElement | null
+  // 输入框里空格是正文字符，不能拿来当平移修饰键
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  // 拦下空格默认的滚动：按住空格时用户在拖画面，不是想滚面板
+  e.preventDefault()
+  spaceHeld.value = true
+}
+function onSpaceUp(e: KeyboardEvent): void {
+  if (e.code === 'Space') spaceHeld.value = false
+}
+function onWindowBlur(): void {
+  spaceHeld.value = false
+}
 
 function relCenter(clientX: number, clientY: number): { x: number; y: number } {
   const rect = cvBase.value!.getBoundingClientRect()
@@ -1724,28 +1852,33 @@ function onPointerDown(e: PointerEvent): void {
   const p = toLayerPx(e.clientX, e.clientY)
   const region = wmRect()
   const list = stale ? [] : resolvedLayers()
-  // 中键只负责平移预览，不选中 / 不拖动图层
-  if (e.button === 1) {
-    wm.selectedId = null
-    snapLines.value = null
+  // 中键、或按住空格时的左键：只平移视图，不选中 / 不拖图层
+  if (e.button === 1 || (e.button === 0 && spaceHeld.value)) {
     gesture = { type: 'pan', startPan: { x: pan.x, y: pan.y }, startClient: { x: e.clientX, y: e.clientY } }
     return
   }
+  // 左键命中图层：选中并按「整组」拖动（命中未选中的层则该层单独选中）
   for (let i = list.length - 1; i >= 0; i--) {
     const l = list[i]
     // 边框层覆盖全画布、无独立位置，只能从图层列表选中
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
     const box = measureLayer(resolvedLayer(l), region.w, region.h, measureContext(), overlayPxScale(), list)
     if (hitTest(box, p.x, p.y)) {
-      wm.selectedId = l.id
+      const sel = wm.selection
+      // 命中已在选中集合里的层：整组拖动；否则单选它
+      const group = sel.has(l.id) && sel.size > 1 ? [...sel] : [l.id]
+      if (!sel.has(l.id) || sel.size === 1) wm.selectOnly(l.id)
+      const starts = groupStarts(group)
       const c = layerPivot(l, region.w, region.h, overlayPxScale(), list, measureContext())
       dragSnap = { x: null, y: null }
       gesture = {
         type: 'layer',
         id: l.id,
+        group,
         startClient: { x: e.clientX, y: e.clientY },
         startCx: c.x,
         startCy: c.y,
+        starts,
       }
       return
     }
@@ -1761,7 +1894,7 @@ function onPointerDown(e: PointerEvent): void {
     ) {
       const bg = backgroundLayers()[0]
       if (bg) {
-        wm.selectedId = bg.id
+        wm.selectOnly(bg.id)
         dragSnap = { x: null, y: null }
         gesture = {
           type: 'photo',
@@ -1774,9 +1907,56 @@ function onPointerDown(e: PointerEvent): void {
       }
     }
   }
-  wm.selectedId = null
+  // 空白处左键：起框（框到即多选），松手时若没越过阈值则视为空白点击、清空选中
+  dragSnap = { x: null, y: null }
   snapLines.value = null
-  gesture = { type: 'pan', startPan: { x: pan.x, y: pan.y }, startClient: { x: e.clientX, y: e.clientY } }
+  gesture = {
+    type: 'marquee',
+    x0: p.x,
+    y0: p.y,
+    x1: p.x,
+    y1: p.y,
+    base: [...wm.selection],
+    armed: false,
+    startClient: { x: e.clientX, y: e.clientY },
+  }
+}
+
+/** 整组拖动的成员起始 pivot：跳过绑定到组内父级的子图层（它们跟随父级走） */
+function groupStarts(ids: string[]): { id: string; cx: number; cy: number }[] {
+  const region = wmRect()
+  const list = resolvedLayers()
+  const set = new Set(ids)
+  const out: { id: string; cx: number; cy: number }[] = []
+  for (const id of ids) {
+    const l = wm.editTarget().find((x) => x.id === id)
+    if (!l || l.type === 'border' || l.type === 'background') continue
+    if (l.anchorMode === 'layer' && l.anchorParentId && set.has(l.anchorParentId)) continue
+    const c = layerPivot(l, region.w, region.h, overlayPxScale(), list, measureContext())
+    out.push({ id, cx: c.x, cy: c.y })
+  }
+  return out
+}
+
+/** 框选命中：与选框相交的文本 / 图片图层（边框与背景层没有独立位置，不参与） */
+function marqueeHits(x0: number, y0: number, x1: number, y1: number): string[] {
+  const region = wmRect()
+  const list = resolvedLayers()
+  const left = Math.min(x0, x1)
+  const right = Math.max(x0, x1)
+  const top = Math.min(y0, y1)
+  const bottom = Math.max(y0, y1)
+  const out: string[] = []
+  for (const l of list) {
+    if (l.type === 'border' || l.type === 'background' || !l.visible) continue
+    const b = measureLayer(l, region.w, region.h, measureContext(), overlayPxScale(), list)
+    // 用旋转后包围盒做粗判：斜置的图层也能被框到
+    const rad = (b.rotation * Math.PI) / 180
+    const hw = (Math.abs(b.w * Math.cos(rad)) + Math.abs(b.h * Math.sin(rad))) / 2
+    const hh = (Math.abs(b.w * Math.sin(rad)) + Math.abs(b.h * Math.cos(rad))) / 2
+    if (b.cx + hw > left && b.cx - hw < right && b.cy + hh > top && b.cy - hh < bottom) out.push(l.id)
+  }
+  return out
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -1862,18 +2042,36 @@ function onPointerMove(e: PointerEvent): void {
     const maxY = resultMap.h - region.y
     const cx = Math.min(maxX, Math.max(minX, snapped.cx))
     const cy = Math.min(maxY, Math.max(minY, snapped.cy))
-    const layer = wm.editTarget().find((l) => l.id === gid)
-    if (!layer || layer.type === 'border' || layer.type === 'background') return
-    const a = layerAnchor(layer, imgW, imgH, overlayPxScale(), resolvedLayers(), measureContext())
-    snapLines.value = snapped.lines.x !== undefined || snapped.lines.y !== undefined ? snapped.lines : null
-    // 定位点与位移都在叠加层坐标系：写入前折算回原图尺度的 offset。
-    // 拖动中保留浮点不取整——offset 折算系数 <1 时 round 的量化步长在屏幕上
-    // 放大且不均匀（1px、2px 交替），是拖动抖动的来源之一；松手时统一取整
+    // 整组拖动：所有成员按主拖动层同一位移写回（吸附只跟主层）
+    const dx = cx - gesture.startCx
+    const dy = cy - gesture.startCy
     const pxScale = overlayPxScale()
-    wm.update(gid, {
-      offsetX: (cx - a.x) / pxScale,
-      offsetY: (cy - a.y) / pxScale,
-    })
+    const layersList = resolvedLayers()
+    for (const s of gesture.starts) {
+      const layer = wm.editTarget().find((l) => l.id === s.id)
+      if (!layer || layer.type === 'border' || layer.type === 'background') continue
+      const a = layerAnchor(layer, imgW, imgH, pxScale, layersList, measureContext())
+      // 定位点与位移都在叠加层坐标系：写入前折算回原图尺度的 offset。
+      // 拖动中保留浮点不取整——offset 折算系数 <1 时 round 的量化步长在屏幕上
+      // 放大且不均匀（1px、2px 交替），是拖动抖动的来源之一；松手时统一取整
+      wm.update(s.id, {
+        offsetX: (s.cx + dx - a.x) / pxScale,
+        offsetY: (s.cy + dy - a.y) / pxScale,
+      })
+    }
+    snapLines.value = snapped.lines.x !== undefined || snapped.lines.y !== undefined ? snapped.lines : null
+    return
+  }
+
+  if (gesture.type === 'marquee') {
+    const dx = Math.abs(e.clientX - gesture.startClient.x)
+    const dy = Math.abs(e.clientY - gesture.startClient.y)
+    if (!gesture.armed && Math.hypot(dx, dy) < 4) return
+    gesture.armed = true
+    const p = toLayerPx(e.clientX, e.clientY)
+    gesture.x1 = p.x
+    gesture.y1 = p.y
+    drawOverlay()
     return
   }
 
@@ -1975,9 +2173,24 @@ function onPointerMove(e: PointerEvent): void {
  */
 function settleDragGesture(g: Gesture): void {
   if (g.type !== 'photo' && g.type !== 'layer') return
-  const l = wm.editTarget().find((x) => x.id === g.id)
-  if (!l || !('offsetX' in l) || !('offsetY' in l)) return
-  wm.update(g.id, { offsetX: Math.round(l.offsetX), offsetY: Math.round(l.offsetY) })
+  // 整组拖动：每个成员各自取整落库
+  const ids = g.type === 'layer' ? g.group : [g.id]
+  for (const id of ids) {
+    const l = wm.editTarget().find((x) => x.id === id)
+    if (!l || !('offsetX' in l) || !('offsetY' in l)) continue
+    wm.update(id, { offsetX: Math.round(l.offsetX), offsetY: Math.round(l.offsetY) })
+  }
+}
+
+/** 框选松手：越过阈值则把相交的图层设为选中（起始已选中的并入），否则清空选中 */
+function settleMarquee(g: Extract<Gesture, { type: 'marquee' }>): void {
+  if (!g.armed) {
+    // 空白处的一次点击：清空选中（与「点空白取消选择」一致）
+    wm.clearSelection()
+    return
+  }
+  const hits = marqueeHits(g.x0, g.y0, g.x1, g.y1)
+  wm.selectMany([...new Set([...g.base, ...hits])])
 }
 
 function onPointerUp(e: PointerEvent): void {
@@ -2013,7 +2226,18 @@ function onPointerUp(e: PointerEvent): void {
       gesture = { type: 'idle' }
       snapLines.value = null
       scheduleOverlay()
+    } else if (g.type === 'marquee') {
+      settleMarquee(g)
+      gesture = { type: 'idle' }
+      scheduleOverlay()
     }
+    return
+  }
+
+  if (g.type === 'marquee') {
+    settleMarquee(g)
+    gesture = { type: 'idle' }
+    scheduleOverlay()
     return
   }
 
@@ -2276,6 +2500,10 @@ function onCropKey(e: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onCropKey)
+  // 空格 + 左键平移：左键已用于框选，平移改由空格 / 中键 / 触控板承担
+  window.addEventListener('keydown', onSpaceDown)
+  window.addEventListener('keyup', onSpaceUp)
+  window.addEventListener('blur', onWindowBlur)
   // 首帧前先把水印素材位图加载好：首次渲染完成后会直接画叠加层
   void syncAssets()
   if (frame.value) {
@@ -2296,6 +2524,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onCropKey)
+  window.removeEventListener('keydown', onSpaceDown)
+  window.removeEventListener('keyup', onSpaceUp)
+  window.removeEventListener('blur', onWindowBlur)
   ro?.disconnect()
   if (finalTimer) window.clearTimeout(finalTimer)
   if (settleTimer) window.clearTimeout(settleTimer)
@@ -2323,7 +2554,7 @@ onBeforeUnmount(() => {
       <canvas
         ref="cvBase"
         class="canvas"
-        :class="{ picking: adjust.pickingWb, 'anchor-pick': wm.pickingAnchor }"
+        :class="{ picking: adjust.pickingWb, 'anchor-pick': wm.pickingAnchor, pan: spaceHeld }"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
@@ -2425,13 +2656,15 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
+/* 左键在画布上用于框选，光标用十字提示「可以拉框」；
+   按住空格（或中键）时回到抓手，表示此刻拖动是平移视图 */
 .canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
-  cursor: grab;
+  cursor: crosshair;
   touch-action: none;
 }
 .overlay {
@@ -2443,12 +2676,11 @@ onBeforeUnmount(() => {
 .canvas.anchor-pick {
   cursor: crosshair;
 }
-.canvas:active {
-  cursor: grabbing;
+.canvas.pan {
+  cursor: grab;
 }
-.canvas.picking:active,
-.canvas.anchor-pick:active {
-  cursor: crosshair;
+.canvas.pan:active {
+  cursor: grabbing;
 }
 /* 吸管提示：与渲染提示同位置同风格，同一时刻只会出现一个 */
 .pick-hint {

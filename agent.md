@@ -52,7 +52,9 @@
    （描述文件 `albumark-watermark.json` + 水印数据 `watermark.json` + `assets/`），
    卡片与编辑页头都有显式导出入口；选中水印显示**四角缩放 / 顶部旋转手柄**
 4. **快速辑录 + 预览画布**：Worker 分层渲染、切图保持缩放、方向键切图、
-   自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`）、性能档位；
+   自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`，选中水印时顶部
+   带水印快捷指令组）、性能档位；**左键框选水印 / 整组拖动 / 空格+左键平移**
+   （见下方「画布手势」）；
    水印 / 边框 / 背景照片几何按「原图尺度」换算，缩放补渲不改变构图
    （详见下方几何约定）；进出裁剪页保持缩放与位置；失联照片渲染区占位
    （`PreviewCanvas.vue` 的 missing-view，relink 事件由 App.vue 的
@@ -137,6 +139,21 @@
 - **切换查看照片不自动选中水印**：`setEditContext()` 只切换编辑上下文并把
   `selectedId` 置空；自动选中第一个图层只发生在显式操作（启用独立水印、
   应用模板、切项目等）
+- **水印多选模型**：`stores/watermark.ts` 的内部状态是 **`selectedIds: string[]`**
+  （有序，末位为「主」选中项）。`selectedId` 是它的**可写 computed**——读取得
+  主项、写入即单选，组件里原有的 `wm.selectedId = x` 因此无需改动；查询用
+  `wm.selection`（Set，读时剔除已消失的 id）。新增选择相关逻辑请走
+  `selectOnly / toggleSelect / selectMany / clearSelection`；批量动作
+  `updateMany / removeMany / duplicateMany / moveManyToEdge` 都作用于传入的
+  id 列表。**整组拖动的成员起点用 `groupStarts()` 收集**，且必须跳过
+  `anchorMode === 'layer'` 且父级也在组内的子图层（否则父子各动一次＝位移翻倍）
+- **画布手势（预览与工作室同构）**：左键在空白处 = **框选**（4px 阈值，越过阈值
+  才成框；未成框松手视为空白点击 → 清空选中），左键命中**已在选中集合里的层**
+  = 整组拖动、命中未选中的层 = 单选并拖动；**平移 = 中键 / 空格 + 左键 /
+  触控板**（`spaceHeld`，输入框内按空格不触发，按下时 preventDefault 阻止滚动）。
+  框选命中用**旋转后包围盒**做粗判；边框 / 背景层没有独立位置，不参与框选与
+  整组拖动。水印的右键指令组在 `App.vue` 的 `watermarkCtxItems()`，
+  「水平 / 垂直居中」走 `PreviewCanvas` 暴露的 `centerSelected(axis)`
 - **水印模板 zip 文件**：`core/watermarkFile.ts`——单个普通 `.zip`，内含
   `albumark-watermark.json`（描述文件，导入识别的唯一依据：format / version /
   name / createdAt / data / assets）、`watermark.json`（水印数据 layers）与

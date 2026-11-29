@@ -263,6 +263,15 @@ const messages: Record<string, string> = {
   "水印模板描述文件损坏": "The watermark template descriptor is corrupted",
   "水印模板缺少水印数据": "The watermark template is missing its watermark data",
   "水印模板数据损坏": "The watermark template data is corrupted",
+  "隐藏水印": "Hide watermark",
+  "显示水印": "Show watermark",
+  "置顶": "Bring to front",
+  "置底": "Send to back",
+  "水平居中": "Center horizontally",
+  "垂直居中": "Center vertically",
+  "重置旋转": "Reset rotation",
+  "删除水印": "Delete watermark",
+  "{0}（{1} 个）": "{0} ({1})",
 }
 
 export default messages

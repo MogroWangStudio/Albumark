@@ -364,8 +364,56 @@ function onGlobalContextMenu(e: MouseEvent): void {
   e.preventDefault()
 }
 
+/* ---------- 预览右键：选中水印时先给水印的快捷指令 ---------- */
+
+const previewRef = ref<InstanceType<typeof PreviewCanvas> | null>(null)
+
+/** 选中集合里可参与排版的图层（边框 / 背景层没有独立位置） */
+const wmSelected = computed(() => {
+  const sel = wm.selection
+  return wm.editTarget().filter((l) => sel.has(l.id) && l.type !== 'border' && l.type !== 'background')
+})
+
+/** 水印快捷指令组：作用于整个选中集合；没有选中任何水印时返回空 */
+function watermarkCtxItems(): ContextMenuItem[] {
+  const list = wmSelected.value
+  if (!list.length) return []
+  const ids = list.map((l) => l.id)
+  const many = list.length
+  const tag = (label: string): string => (many > 1 ? t('{0}（{1} 个）', label, many) : label)
+  const allVisible = list.every((l) => l.visible)
+  return [
+    { label: tag(t('原地复制')), action: () => wm.duplicateMany(ids) },
+    {
+      label: allVisible ? t('隐藏水印') : t('显示水印'),
+      action: () => wm.updateMany(ids, { visible: !allVisible }),
+    },
+    { label: t('置顶'), action: () => wm.moveManyToEdge(ids, 'top') },
+    { label: t('置底'), action: () => wm.moveManyToEdge(ids, 'bottom') },
+    {
+      label: t('水平居中'),
+      action: () => previewRef.value?.centerSelected('x'),
+    },
+    {
+      label: t('垂直居中'),
+      action: () => previewRef.value?.centerSelected('y'),
+    },
+    {
+      label: t('重置旋转'),
+      disabled: list.every((l) => !('rotation' in l) || !l.rotation),
+      action: () => wm.updateMany(ids, { rotation: 0 } as never),
+    },
+    { label: t('删除水印'), danger: true, action: () => wm.removeMany(ids) },
+    ctxSep(),
+  ]
+}
+
+/** 右键菜单里的分隔线项 */
+const ctxSep = (): ContextMenuItem => ({ label: '', separator: true, action: () => undefined })
+
 function onPreviewCtx(e: MouseEvent): void {
   openContextMenu(e, [
+    ...watermarkCtxItems(),
     { label: t('适应窗口'), action: () => previewRef.value?.fitView() },
     { label: t('实际大小 100%'), action: () => previewRef.value?.setZoom(1) },
     { label: t(panelOpen.value ? '收起操作面板' : '展开操作面板'), action: () => (panelOpen.value = !panelOpen.value) },
@@ -402,8 +450,6 @@ function relinkOne(id: string): void {
     if (p) void ws.relink(id, p)
   })
 }
-
-const previewRef = ref<InstanceType<typeof PreviewCanvas> | null>(null)
 
 /** 顶栏「工作区」：回到工作区页面并关闭当前项目 */
 function openWorkspace(): void {

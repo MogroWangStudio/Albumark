@@ -579,6 +579,27 @@ function shiftOf(index: number): number {
   return 0
 }
 
+/* ---------- 图层行多选：与画布框选共用同一份选中集合 ----------
+   点一下 = 只选它；Cmd/Ctrl 点 = 加减选；Shift 点 = 从主选中项连选到这一行 */
+let anchorIndex = -1
+
+function onLayerRowClick(id: string, index: number, e: MouseEvent): void {
+  if (e.metaKey || e.ctrlKey) {
+    wm.toggleSelect(id)
+    anchorIndex = index
+    return
+  }
+  // Shift 范围选：以主选中项为锚，按列表顺序取闭区间
+  if (e.shiftKey && anchorIndex >= 0) {
+    const from = Math.min(anchorIndex, index)
+    const to = Math.max(anchorIndex, index)
+    wm.selectMany(editLayers.value.slice(from, to + 1).map((l) => l.id))
+    return
+  }
+  wm.selectOnly(id)
+  anchorIndex = index
+}
+
 async function saveTemplate(): Promise<void> {
   const name = saveName.value.trim()
   if (!name) return
@@ -643,9 +664,13 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
         v-for="(l, i) in editLayers"
         :key="l.id"
         class="layer"
-        :class="{ active: l.id === wm.selectedId, dragging: l.id === dragId }"
+        :class="{
+          active: l.id === wm.selectedId,
+          'in-group': wm.selection.has(l.id) && l.id !== wm.selectedId,
+          dragging: l.id === dragId,
+        }"
         :style="dragId !== null ? { transform: `translateY(${l.id === dragId ? dragDy : shiftOf(i)}px)` } : undefined"
-        @click="wm.selectedId = l.id"
+        @click="onLayerRowClick(l.id, i, $event)"
       >
         <button
           class="drag"
@@ -1629,6 +1654,11 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
 }
 .layer.active {
   background: var(--accent-soft);
+}
+/* 多选里的其余成员：比主选中项弱一档，仍能看出「一起被选中了」 */
+.layer.in-group {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 /* 拖拽手柄：touch-action none 让触屏拖动不被滚动接管 */
 .drag {

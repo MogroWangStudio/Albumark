@@ -139,7 +139,26 @@ export const useWatermarkStore = defineStore('watermark', () => {
   /** 工作区 store：作用域直接从它推导（store 间单向依赖，workspace 不回引水印） */
   const ws = useWorkspaceStore()
   const layers = ref<WatermarkLayer[]>([])
-  const selectedId = ref<string | null>(null)
+  /**
+   * 选中集合（有序：末位为「主」选中项）。
+   * 单选是它的特例；框选得到多个，右键指令与整组拖动都作用于整个集合。
+   */
+  const selectedIds = ref<string[]>([])
+  /**
+   * 单选兼容接口：读取取主选中项，写入即「只选它」。
+   * 组件里大量 `wm.selectedId = x` 因此无需改动。
+   */
+  const selectedId = computed<string | null>({
+    get: () => selectedIds.value[selectedIds.value.length - 1] ?? null,
+    set: (id) => {
+      selectedIds.value = id ? [id] : []
+    },
+  })
+  /** 查询用集合：已从编辑目标里消失的 id 会被剔除（删图层 / 换上下文后不残留） */
+  const selection = computed<Set<string>>(() => {
+    const alive = new Set(editTarget().map((l) => l.id))
+    return new Set(selectedIds.value.filter((id) => alive.has(id)))
+  })
   const assets = ref<Record<string, WatermarkAsset>>({})
   /** 照片 id → 独立水印图层（会话级），存在即为开启；图层引用全局素材 */
   const perImage = ref<Record<string, WatermarkLayer[]>>({})
@@ -216,6 +235,74 @@ export const useWatermarkStore = defineStore('watermark', () => {
   const selected = computed(
     () => editTarget().find((l) => l.id === selectedId.value) ?? null,
   )
+
+  /* ---------- 多选 ---------- */
+
+  /** 只选它（等同旧语义的单选） */
+  function selectOnly(id: string | null): void {
+    selectedId.value = id
+  }
+
+  /** Cmd/Ctrl 点选：已在集合里则移出，否则追加为主选中项 */
+  function toggleSelect(id: string): void {
+    const cur = selection.value
+    if (cur.has(id)) {
+      selectedIds.value = selectedIds.value.filter((x) => x !== id)
+    } else {
+      selectedIds.value = [...selectedIds.value.filter((x) => x !== id), id]
+    }
+  }
+
+  /** 框选结果整体替换（空数组即清空） */
+  function selectMany(ids: string[]): void {
+    selectedIds.value = [...new Set(ids)]
+  }
+
+  function clearSelection(): void {
+    selectedIds.value = []
+  }
+
+  /** 批量改属性：作用于整个选中集合（右键指令的显示 / 隐藏、重置旋转等） */
+  function updateMany(ids: string[], patch: LayerPatch): void {
+    const set = new Set(ids)
+    for (const l of editTarget()) if (set.has(l.id)) Object.assign(l, patch)
+  }
+
+  /** 批量删除；选中的一并移出集合 */
+  function removeMany(ids: string[]): void {
+    const set = new Set(ids)
+    const list = editTarget()
+    for (let i = list.length - 1; i >= 0; i--) if (set.has(list[i].id)) list.splice(i, 1)
+    selectedIds.value = selectedIds.value.filter((id) => !set.has(id))
+  }
+
+  /** 批量原地复制：副本紧跟各自原图层，完成后选中全部副本 */
+  function duplicateMany(ids: string[]): void {
+    const set = new Set(ids)
+    const list = editTarget()
+    const copies: string[] = []
+    // 从后往前插入，保证每个副本都落在其原图层之后且不打乱前面的索引
+    for (let i = list.length - 1; i >= 0; i--) {
+      const src = list[i]
+      if (!set.has(src.id)) continue
+      const copy = { ...deepClone(toRaw(src)), id: uid() } as WatermarkLayer
+      if (copy.type !== 'text') copy.name = `${copy.name} ${t('副本')}`
+      list.splice(i + 1, 0, copy)
+      copies.unshift(copy.id)
+    }
+    if (copies.length) selectedIds.value = copies
+  }
+
+  /** 置顶 / 置底：保持所选图层之间的相对顺序 */
+  function moveManyToEdge(ids: string[], edge: 'top' | 'bottom'): void {
+    const set = new Set(ids)
+    const list = editTarget()
+    const picked = list.filter((l) => set.has(l.id))
+    if (!picked.length) return
+    const rest = list.filter((l) => !set.has(l.id))
+    const next = edge === 'top' ? [...rest, ...picked] : [...picked, ...rest]
+    list.splice(0, list.length, ...next)
+  }
 
   /** 自定义锚点拾取模式：下一次在预览画布上点击即为选中图层落锚点 */
   const pickingAnchor = ref(false)
@@ -391,11 +478,7 @@ export const useWatermarkStore = defineStore('watermark', () => {
   }
 
   function remove(id: string): void {
-    const list = editTarget()
-    const i = list.findIndex((l) => l.id === id)
-    if (i < 0) return
-    list.splice(i, 1)
-    if (selectedId.value === id) selectedId.value = null
+    removeMany([id])
   }
 
   function move(index: number, dir: -1 | 1): void {
@@ -778,6 +861,17 @@ export const useWatermarkStore = defineStore('watermark', () => {
   return {
     layers,
     selectedId,
+    /** 选中集合的查询视图（Set） */
+    selection,
+    selectedIds,
+    selectOnly,
+    toggleSelect,
+    selectMany,
+    clearSelection,
+    updateMany,
+    removeMany,
+    duplicateMany,
+    moveManyToEdge,
     assets,
     perImage,
     editId,
