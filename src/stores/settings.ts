@@ -1,4 +1,4 @@
-import { ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { defineStore } from 'pinia'
 import { registerPlugin } from '@capacitor/core'
 import { isCapacitor, isTauri, syncWindowBackground } from '@/core/platform'
@@ -228,11 +228,12 @@ interface AppSettings {
   bootDuration: number
   /** 导入时提醒缺少 EXIF 元数据 */
   exifNotice: boolean
-  /** 预览安全区：图片最小缩放值（1 = 适应窗口，可小于 1 缩得更小） */
+  /** 最小缩放：滚轮 / 双指能缩到的最小比例（1 = 适应窗口，可小于 1 缩得更小） */
   minZoom: number
   /**
-   * 默认缩放：首次查看图片时的缩放大小，100 = 适应窗口（与缩放档位同一语义），
-   * 30–300。只在打开项目后的第一张 / 重新进入照片时生效，浏览切图保持当前缩放。
+   * 默认缩放：首次进入项目或首次渲染时的缩放大小，100 = 适应窗口（与缩放
+   * 档位同一语义），30–300。只在打开项目后的第一张 / 重新进入照片时生效，
+   * 浏览切图保持当前缩放。
    */
   defaultZoom: number
   /**
@@ -393,32 +394,40 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
 
+  /**
+   * 要落盘的全部设置。persist 在防抖定时器里执行，那时早已脱离 effect 的
+   * 追踪上下文——它读到的字段不会成为任何依赖。下面的 watchEffect 必须同步
+   * 读一次这个 computed：否则只有 locale / theme / fontFamily / uiZoom
+   * （被 applyXxx 同步读取的那四个）变化才会触发保存，其余设置改了不落盘。
+   */
+  const persisted = computed(() => ({
+    locale: locale.value,
+    theme: theme.value,
+    fontFamily: fontFamily.value,
+    uiZoom: uiZoom.value,
+    bootEnabled: bootEnabled.value,
+    bootStyle: bootStyle.value,
+    bootDuration: bootDuration.value,
+    exifNotice: exifNotice.value,
+    minZoom: minZoom.value,
+    defaultZoom: defaultZoom.value,
+    panMargin: panMargin.value,
+    showFileSizes: showFileSizes.value,
+    projectCardStyle: projectCardStyle.value,
+    projectCardColumns: projectCardColumns.value,
+    projectCardHeight: projectCardHeight.value,
+    projectCardRadius: projectCardRadius.value,
+    previewQuality: previewQuality.value,
+    previewQualityValue: previewQualityValue.value,
+    wmSnap: wmSnap.value,
+    updateChannel: updateChannel.value,
+    updateSource: updateSource.value,
+    dataDir: dataDir.value,
+    oobeDone: oobeDone.value,
+  }))
+
   function persist(): void {
-    saveJson(PERSIST_KEY, {
-      locale: locale.value,
-      theme: theme.value,
-      fontFamily: fontFamily.value,
-      uiZoom: uiZoom.value,
-      bootEnabled: bootEnabled.value,
-      bootStyle: bootStyle.value,
-      bootDuration: bootDuration.value,
-      exifNotice: exifNotice.value,
-      minZoom: minZoom.value,
-      defaultZoom: defaultZoom.value,
-      panMargin: panMargin.value,
-      showFileSizes: showFileSizes.value,
-      projectCardStyle: projectCardStyle.value,
-      projectCardColumns: projectCardColumns.value,
-      projectCardHeight: projectCardHeight.value,
-      projectCardRadius: projectCardRadius.value,
-      previewQuality: previewQuality.value,
-      previewQualityValue: previewQualityValue.value,
-      wmSnap: wmSnap.value,
-      updateChannel: updateChannel.value,
-      updateSource: updateSource.value,
-      dataDir: dataDir.value,
-      oobeDone: oobeDone.value,
-    })
+    saveJson(PERSIST_KEY, persisted.value)
   }
 
   /** auto 跟随系统解析出的明暗；个性主题取注册表里的固定 mode */
@@ -477,6 +486,8 @@ export const useSettingsStore = defineStore('settings', () => {
     applyTheme()
     applyFont()
     applyZoom()
+    // 建立对全部待落盘字段的依赖（见 persisted 的说明）
+    void persisted.value
     persistSaver.schedule()
     void syncSystemBars()
   })

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { uid } from '@/core/id'
 import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
 import { blobToDataUrl, dataUrlToBlob, rasterizeSvg } from '@/core/svg'
+import { WATERMARK_PERSIST_PREFIX } from '@/core/watermarkKeys'
 import { t } from '@/i18n'
 import type {
   AnchorPreset,
@@ -37,7 +38,7 @@ export interface WatermarkAsset {
    同目录下的其他项目、其他目录、以及尚未打开项目的状态都读不到这份水印。
    上一版按工作目录分片（v3）的数据不再有归属：升级后并入该目录下第一个
    打开的项目，随后删除；更早的单一全局键（v2 / v1）同样只迁移一次。 */
-const PERSIST_PREFIX = 'albumark.watermark.v4:'
+const PERSIST_PREFIX = WATERMARK_PERSIST_PREFIX
 /** 上一版的工作目录分片，仅用于一次性迁移，迁移后立即删除 */
 const DIR_PERSIST_PREFIX = 'albumark.watermark.v3:'
 const LEGACY_PERSIST_KEY = 'albumark.watermark.v2'

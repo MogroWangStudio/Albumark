@@ -100,15 +100,12 @@ const messages: Record<string, string> = {
   "重新预览": "Play again",
 
   "默认缩放": "Default zoom",
-  "首次查看图片时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放":
-    "Zoom applied when an image is first viewed; 100% means fit to window. Browsing between photos keeps the current zoom",
-  "预览安全区": "Preview safety zone",
+  "首次进入项目或首次渲染时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放":
+    "Zoom applied when a project is first opened or first rendered; 100% means fit to window. Browsing between photos keeps the current zoom",
   "用滚轮或双指可以缩到的最小比例；双击复位回到适应窗口":
     "Smallest scale reachable by wheel or pinch; double-click resets to fit",
   "最小缩放": "Minimum zoom",
   "放大平移安全区": "Zoomed pan safety zone",
-  "放大后照片边缘保留的边距；数值越大，可平移查看的最大边距越小，0 为可以贴边":
-    "Breathing room kept at the photo edge after zooming in. A larger value reduces the maximum pan travel; 0 allows panning flush to the edge",
   "安全区": "Safety zone",
   "双击复位": "Double-click to reset",
   "渲染质量": "Render quality",
@@ -196,6 +193,20 @@ const messages: Record<string, string> = {
     "Show storage usage on work directories and project cards; turning this off stops disk scanning",
   "放大后可平移查看的额外边距；数值越大，照片可被推得越远，0 为最多贴边":
     "Extra pan range when zoomed in; larger values let the photo be pushed further, 0 stops at the edge",
+  "重新运行引导？": "Run setup again?",
+  "将保存并关闭当前项目，回到选择软件数据位置的引导页。进行中的未保存修改可能丢失。": "Saves and closes the current project, then returns to the setup screen for choosing where app data is stored. Unsaved work in progress may be lost.",
+  "继续": "Continue",
+  "水印占用空间": "Watermark storage",
+  "{0} 个项目 · {1} 个模板": "{0} projects · {1} templates",
+  "水印占用构成": "Watermark storage breakdown",
+  "项目水印": "Project watermarks",
+  "图片素材": "Image assets",
+  "逐个项目": "By project",
+  "其他项目": "Other project",
+  "还没有项目保存过水印配置。": "No project has saved a watermark configuration yet.",
+  "旧版遗留数据 {0}": "Leftover data from older versions {0}",
+  "本地存储已用 {0} / 配额 {1}": "Local storage used {0} / quota {1}",
+  "水印配置与模板保存在软件本地存储中，图片素材以内嵌方式占用这部分空间。": "Watermark configurations and templates are kept in the app's local storage; image assets are embedded there and take up this space.",
 }
 
 export default messages

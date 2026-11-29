@@ -411,6 +411,32 @@ function openWorkspace(): void {
   if (ws.inProject) void ws.closeProject()
 }
 
+/**
+ * 保存并关闭当前项目：面板随项目收起；裁剪草稿按「离开裁剪页」的同一语义
+ * 先落给当前照片。安卓返回与「重新运行引导」共用这一条路径。
+ */
+async function closeProjectGracefully(): Promise<void> {
+  if (!inProject.value) return
+  panelOpen.value = false
+  if (adjust.cropMode) {
+    adjust.commitCropDraft(images.activeId)
+    adjust.panel = 'adjust'
+  }
+  await ws.closeProject()
+}
+
+/**
+ * 重新运行引导：先保存并关闭当前项目，再回到目录页并打开引导页。
+ * 引导页挂在工作区页面上——项目还开着时它会被项目页盖住，
+ * 这正是「点了重新运行引导却退不回去」的原因。
+ */
+async function runOobe(): Promise<void> {
+  await closeProjectGracefully()
+  ws.gotoSubPage('dirs')
+  settings.oobeDone = false
+  view.value = 'main'
+}
+
 onMounted(async () => {
   // 目录扫描与原生监听并行启动；快捷键 / 右键拦截先就位，不等待磁盘
   const workspaceReady = isTauri || isCapacitor ? ws.init() : Promise.resolve()
@@ -461,15 +487,9 @@ async function onAndroidBack(): Promise<void> {
     view.value = 'main'
     return
   }
-  // 工作项目内返回：自动保存项目并退回工作区主菜单（与顶栏「工作区」同一动作）。
-  // 面板是会话状态随项目收起；裁剪草稿按「离开裁剪页」的同一语义先落给当前照片
+  // 工作项目内返回：自动保存项目并退回工作区主菜单（与顶栏「工作区」同一动作）
   if (inProject.value) {
-    panelOpen.value = false
-    if (adjust.cropMode) {
-      adjust.commitCropDraft(images.activeId)
-      adjust.panel = 'adjust'
-    }
-    await ws.closeProject()
+    await closeProjectGracefully()
     return
   }
   // 工作区分页返回：项目页 → 目录页（倒数第二级）；目录页是最后一级，
@@ -584,7 +604,7 @@ onBeforeUnmount(() => {
     <!-- 顶层页：v-if + 纯 CSS 入场动画（挂载即播放、渲染管线推进，
          不依赖 rAF 回调——JS 驱动的过渡在 WebView 渲染停滞时会永久冻结） -->
     <WatermarkStudio v-if="view === 'studio'" class="view-page" @back="view = 'main'" />
-    <SettingsPage v-else-if="view === 'settings'" class="view-page" @back="view = 'main'" />
+    <SettingsPage v-else-if="view === 'settings'" class="view-page" @back="view = 'main'" @oobe="runOobe" />
     <div v-else class="view-main">
       <div ref="wsEl" class="workspace">
         <main class="stage">

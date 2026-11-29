@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta13**（2026-11-27）。
+**2.0.0-beta14**（2026-11-29）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -18,10 +18,10 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkFile`（水印模板 zip 打包 / 解析）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` 等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` 等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文）、`messages/{en,ja,ko}/<域>.ts`（按域拆分的三语词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
-| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / EmojiPicker…） |
+| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / EmojiPicker…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
@@ -58,13 +58,19 @@
    选择/取消全选/框选弹窗 `ExportPickDialog.vue`——拖框相交 + Shift 连续
    选段）、预计大小实算、JPG 保留 EXIF
 6. **设置与通用**：**语言**（侧边栏第一位；简体中文 / English / 日本語 /
-   한국어，首次按系统语言）· 九款主题（含跟随系统）· 启动动画 · 显示字体 ·
-   **默认缩放**（首次查看图片，100% = 适应窗口）· **放大平移安全区**
-   （0–200 px，数值越大放大后可平移范围越大，0 为最多贴边）· 预览质量 ·
+   한국어，首次按系统语言）· 九款主题（含跟随系统，**当前主题的色卡以强调色
+   描边高亮**）· 启动动画 · 显示字体 ·
+   **默认缩放**（首次进入项目或首次渲染时的显示大小，100% = 适应窗口）·
+   **放大平移安全区**（0–200 px，数值越大放大后可平移的范围越大，0 为最多贴边）·
+   **最小缩放**（滚轮 / 双指能缩到的最小比例，原名「预览安全区」）· 预览质量 ·
    **工作项目卡片**（缩略图 / 纯净样式、列数 / 高度 / 圆角）·
    **显示文件大小**（工作区体积扫描开关）·
    **数据存储分析**（桌面：总量 / 分类 / 逐目录逐项目占用，只扫含
-   albumark.json 的项目文件夹）· 自动更新（stable/beta 渠道，GitHub Releases
+   albumark.json 的项目文件夹）·
+   **水印占用空间**（各项目水印配置 / 模板库 / 内嵌图片素材的合计与分段占比，
+   可展开逐项目明细，显示本地存储已用量与配额）·
+   **重新运行引导**（先经确认对话框，再保存并关闭当前项目、回到目录页、打开
+   引导页）· 自动更新（stable/beta 渠道，GitHub Releases
    检查 + 下载 + 暂停续传 + 速度显示 + 代理线路切换测速；检查到新版本自动弹出
    更新弹窗，集中展示更新日志与下载进度，下载中切走设置页在后台继续）；
    **版本列表**（`VersionListDialog.vue`）列出全部 Release（含预发布），可就地
@@ -76,7 +82,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta13 = versionCode 28，每版 +1）。
+  （versionName + versionCode；2.0.0-beta14 = versionCode 29，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -108,7 +114,8 @@
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
-  kill-ai-slop 基线为 5 组 33 hits，复扫不新增即通过
+  kill-ai-slop 基线为 5 组 35 hits（2026-11-29 实测），复扫不新增即通过；
+  圆形控件沿用 `deslop-ignore-next-line 19` 钉住
 - **自定义锚点几何（动水印定位前必读）**：`core/layout.ts` 的 `layerAnchor`
   是锚点解析的唯一入口；`measureLayer` / `layerPivot` 多了一个 `layers` 参数，
   用于解析「绑定其他水印」的父级包围盒。父级按自身旋转后的包围盒九宫格点
@@ -175,7 +182,16 @@
   （SettingsPage.vue 的 navSections / activeSection）；分组顺序为
   **语言 → 外观 → 预览 → 水印 → 数据（仅桌面）→ 关于**。新增设置分组时
   同步更新 navSections 与模板 v-show；选中语言用 --accent-soft + accent
-  文字（与 AppTabs 一致），窄屏 ≤640px 折叠为顶部横滑页签
+  文字（与 AppTabs 一致），窄屏 ≤640px 折叠为顶部横滑页签。
+  **分组切换转场**：各 section 挂 `:class="['group', groupCls]"`，切换后带
+  `sec-in`（沿导航方向 translateY 8px + 淡入，280ms --ease-soft），靠
+  v-show 重新显示由浏览器重放，不依赖 JS 过渡钩子；首次打开设置页不启用
+  （避免与 view-page 入场叠加）。主题色卡的选中态靠 `.theme.on`——模板里
+  必须绑 `:class="{ on: settings.theme === th.id }"`
+- **重新运行引导**：SettingsPage 只弹确认对话框并 `emit('oobe')`，执行在
+  App.vue 的 `runOobe`——`closeProjectGracefully()`（提交裁剪草稿并关闭
+  项目）→ `ws.gotoSubPage('dirs')` → `oobeDone = false` → 回主界面。
+  引导页挂在工作区页面上，项目还开着时会被项目页盖住，所以必须先关项目
 - **设置项说明用 ui/SettingInfo**：ⓘ 图标放主标题右侧，**默认不透明度 100**
   （不再靠悬停浮现），标题行用 inline-flex 与文字垂直居中；悬停图标弹说明
   气泡，触屏常显点击切换。只有「说明」类文案收进按钮——动态值（数据路径 /
@@ -200,13 +216,25 @@
 - **工作室测试画幅**：`WatermarkStudio` 的 `testW/H` 决定样张与 `wmSpace`
   （照片区域）；源样张按横 / 竖选择后用 cover 裁切，缓存按尺寸保留最近 5 份
 - **默认缩放**：`settings.defaultZoom` 为百分比，100 = 适应窗口（与缩放
-  档位同一语义）；只在首次查看图片（`PreviewCanvas` 的 `resetView`，由
-  `lastActiveId` 守卫）应用，浏览切图保持当前缩放。默认值低于适应窗口时，
-  `minZoom` 下限会随之下探到该值（否则首次视图会被安全区顶回 100%）
+  档位同一语义）；只在「首次进入项目或首次渲染」时应用——`PreviewCanvas`
+  的 `resetView`，由 `lastActiveId` 守卫且 watch 带 `immediate`（组件挂载时
+  已有当前照片同样生效），浏览切图保持当前缩放。默认值低于适应窗口时，
+  `minZoom` 下限会随之下探到该值（否则首次视图会被安全区顶回 100%）。
+  `settings.minZoom` 的界面名称是「最小缩放」（不是「预览安全区」）
+- **设置持久化**：`persist` 在防抖定时器里执行，读不到响应式依赖——
+  `stores/settings.ts` 把待落盘字段收进 `persisted` computed，`watchEffect`
+  同步读它一次来建立依赖。**新增设置字段必须同时加进 `persisted`**，
+  否则它改了不会落盘（曾因此丢失除语言 / 主题 / 字体 / 字号外的全部设置）
 - **数据存储分析**：`core/storageReport.ts` 只递归含 `albumark.json` 的项目
   文件夹，工作目录里的其他子目录一律跳过（防止把用户自己的资料算进占用）；
   软件数据根只统计顶层文件；`StorageReport.vue` 进入数据分组才扫描，
   可重新统计。并发 16 个目录、单文件 stat，超过 40000 文件标记 partial
+- **水印占用空间**：`core/watermarkStorage.ts` 只读 localStorage，按
+  UTF-16（键 + 值各 2 字节）估算——`albumark.watermark.v4:*` 分片、模板库键、
+  旧版遗留键；素材字节从 data URL 长度折算。分片只按项目 id 存键，项目名
+  由 `collectProjectNames` 回磁盘读各目录清单对回，对不上的显示「其他项目」。
+  `WatermarkStorage.vue` 进入水印分组才统计，先出快速版再补全名称。
+  键前缀统一在 `core/watermarkKeys.ts`，store 与统计共用，不要各写各的
 - **commit 规范**：中文，`feat|fix: 描述（版本号）` 格式，正文分点；
   完成任务即 commit、**暂不推送**（推送由用户决定）
 - **验收边界**：Tauri WebView 的 UI 用 computer-use 抓不到，真机效果

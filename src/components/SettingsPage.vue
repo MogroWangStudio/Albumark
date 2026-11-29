@@ -5,6 +5,7 @@ import AppButton from '@/components/ui/AppButton.vue'
 import SettingInfo from '@/components/ui/SettingInfo.vue'
 import AppDropdown from '@/components/ui/AppDropdown.vue'
 import type { DropdownItem } from '@/components/ui/AppDropdown.vue'
+import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSegment from '@/components/ui/AppSegment.vue'
 import AppSlider from '@/components/ui/AppSlider.vue'
 import AppSwitch from '@/components/ui/AppSwitch.vue'
@@ -12,6 +13,7 @@ import AppWindowControls from '@/components/ui/AppWindowControls.vue'
 import BootScreen from '@/components/BootScreen.vue'
 import FontPickerDialog from '@/components/FontPickerDialog.vue'
 import StorageReport from '@/components/StorageReport.vue'
+import WatermarkStorage from '@/components/WatermarkStorage.vue'
 import LogoMark from '@/components/brand/LogoMark.vue'
 import LogoText from '@/components/brand/LogoText.vue'
 import { LANGUAGES, useI18n } from '@/i18n'
@@ -56,7 +58,7 @@ import {
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useUpdaterStore } from '@/stores/updater'
 
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; oobe: [] }>()
 
 const settings = useSettingsStore()
 const ws = useWorkspaceStore()
@@ -68,6 +70,28 @@ const { t } = useI18n()
 
 type SettingsSection = 'language' | 'appearance' | 'preview' | 'import' | 'data' | 'about'
 const activeSection = ref<SettingsSection>('appearance')
+const bodyEl = ref<HTMLElement | null>(null)
+/** 切换过分组后内容才播放入场：首次打开设置页已有页面级入场，不叠加 */
+const switched = ref(false)
+/** 入场方向跟随导航顺序：往下的分组从下方浮入，往上的从上方 */
+const secUp = ref(false)
+
+function selectSection(id: SettingsSection, e: MouseEvent): void {
+  if (activeSection.value !== id) {
+    const order = navSections.value.findIndex((s) => s.id === id)
+    const cur = navSections.value.findIndex((s) => s.id === activeSection.value)
+    secUp.value = order < cur
+    activeSection.value = id
+    switched.value = true
+    // 内容已换：滚动位置回到顶部，不停在上一个分组的滚动深度
+    bodyEl.value?.scrollTo({ top: 0 })
+  }
+  // 窄屏的顶部横滑页签：把选中的页签带进可视区
+  ;(e.currentTarget as HTMLElement | null)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+/** 各分组内容容器的入场动画类（样式见 .group.sec-in） */
+const groupCls = computed(() => ({ 'sec-in': switched.value, up: switched.value && secUp.value }))
 
 /** 分组沿用既有内容划分；「数据」组仅桌面有；语言固定第一位 */
 const navSections = computed<{ id: SettingsSection; label: string; icon: Component }[]>(() => {
@@ -306,10 +330,9 @@ async function changeDataDir(): Promise<void> {
   }
 }
 
-async function relaunchOobe(): Promise<void> {
-  settings.oobeDone = false
-  emit('back')
-}
+/* 重新运行引导：会关闭当前项目，先经确认对话框再交给 App 执行
+   （关闭项目、回到目录页、打开引导页都在那里收口） */
+const oobeConfirm = ref(false)
 </script>
 
 <template>
@@ -332,16 +355,16 @@ async function relaunchOobe(): Promise<void> {
           :class="{ on: activeSection === s.id }"
           role="tab"
           :aria-selected="activeSection === s.id"
-          @click="activeSection = s.id"
+          @click="selectSection(s.id, $event)"
         >
           <component :is="s.icon" :size="15" />
           <span>{{ s.label }}</span>
         </button>
       </aside>
 
-      <div class="body">
+      <div ref="bodyEl" class="body">
       <!-- 语言：固定第一位；四张语言行，选中即生效并持久化 -->
-      <section v-show="activeSection === 'language'" class="group">
+      <section v-show="activeSection === 'language'" :class="['group', groupCls]">
         <h2>{{ t('语言') }}</h2>
         <div class="lang-list" role="radiogroup" :aria-label="t('界面语言')">
           <button
@@ -360,7 +383,7 @@ async function relaunchOobe(): Promise<void> {
         <p class="note">{{ t('切换后界面文案立即更新，重启后保持。') }}</p>
       </section>
 
-      <section v-show="activeSection === 'appearance'" class="group">
+      <section v-show="activeSection === 'appearance'" :class="['group', groupCls]">
         <h2>{{ t('外观') }}</h2>
         <div class="row col">
           <div class="text">
@@ -371,6 +394,7 @@ async function relaunchOobe(): Promise<void> {
               v-for="th in THEMES"
               :key="th.id"
               class="theme"
+              :class="{ on: settings.theme === th.id }"
               role="radio"
               :aria-checked="settings.theme === th.id"
               :title="t(th.hint)"
@@ -563,11 +587,11 @@ async function relaunchOobe(): Promise<void> {
         </template>
       </section>
 
-      <section v-show="activeSection === 'preview'" class="group">
+      <section v-show="activeSection === 'preview'" :class="['group', groupCls]">
         <h2>{{ t('预览') }}</h2>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('默认缩放') }}<SettingInfo :tip="t('首次查看图片时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放')" /></span>
+            <span class="label">{{ t('默认缩放') }}<SettingInfo :tip="t('首次进入项目或首次渲染时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放')" /></span>
           </div>
           <AppSlider
             v-model="defaultZoomModel"
@@ -582,7 +606,7 @@ async function relaunchOobe(): Promise<void> {
         </div>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('预览安全区') }}<SettingInfo :tip="t('用滚轮或双指可以缩到的最小比例；双击复位回到适应窗口')" /></span>
+            <span class="label">{{ t('最小缩放') }}<SettingInfo :tip="t('用滚轮或双指可以缩到的最小比例；双击复位回到适应窗口')" /></span>
           </div>
           <AppSlider
             v-model="minZoomModel"
@@ -637,7 +661,7 @@ async function relaunchOobe(): Promise<void> {
         </div>
       </section>
 
-      <section v-show="activeSection === 'import'" class="group">
+      <section v-show="activeSection === 'import'" :class="['group', groupCls]">
         <h2>{{ t('水印') }}</h2>
         <div class="row">
           <div class="text">
@@ -651,9 +675,11 @@ async function relaunchOobe(): Promise<void> {
           </div>
           <AppSwitch v-model="settings.exifNotice" />
         </div>
+        <!-- 水印占用：各项目水印配置 + 模板库（含内嵌素材），进入分组才统计 -->
+        <WatermarkStorage :active="activeSection === 'import'" />
       </section>
 
-      <section v-if="isTauri" v-show="activeSection === 'data'" class="group">
+      <section v-if="isTauri" v-show="activeSection === 'data'" :class="['group', groupCls]">
         <h2>{{ t('数据') }}</h2>
         <div class="row col">
           <div class="text">
@@ -662,14 +688,14 @@ async function relaunchOobe(): Promise<void> {
           </div>
           <div class="btns">
             <AppButton size="sm" @click="changeDataDir"><HardDrive :size="13" />{{ t('更改…') }}</AppButton>
-            <AppButton size="sm" variant="ghost" @click="relaunchOobe">{{ t('重新运行引导') }}</AppButton>
+            <AppButton size="sm" variant="ghost" @click="oobeConfirm = true">{{ t('重新运行引导') }}</AppButton>
           </div>
         </div>
         <!-- 存储分析：软件数据根 + 已记录工作目录里的项目，进入该分组才扫描 -->
         <StorageReport :root="dataDirShown" :active="activeSection === 'data'" />
       </section>
 
-      <section v-show="activeSection === 'about'" class="group">
+      <section v-show="activeSection === 'about'" :class="['group', groupCls]">
         <h2>{{ t('关于') }}</h2>
         <!-- 软件文字标识：与顶栏左上角同一品牌资产，居中展示 -->
         <div class="brand-lockup" aria-hidden="true">
@@ -785,6 +811,16 @@ async function relaunchOobe(): Promise<void> {
       @close="fontPickerOpen = false"
       @select="onFontPicked"
     />
+    <!-- 重新运行引导的二次确认：会关闭当前项目，进行中的修改可能丢失 -->
+    <AppDialog :open="oobeConfirm" :title="t('重新运行引导？')" :width="400" @close="oobeConfirm = false">
+      <p class="confirm-text">
+        {{ t('将保存并关闭当前项目，回到选择软件数据位置的引导页。进行中的未保存修改可能丢失。') }}
+      </p>
+      <div class="confirm-btns">
+        <AppButton variant="ghost" @click="oobeConfirm = false">{{ t('取消') }}</AppButton>
+        <AppButton variant="danger" @click="emit('oobe')">{{ t('继续') }}</AppButton>
+      </div>
+    </AppDialog>
   </div>
 </template>
 
@@ -905,6 +941,27 @@ async function relaunchOobe(): Promise<void> {
      内容可“透”，blur(20px)×5 卡片却要全量采样合成——WebView2 上
      叠加入场动画就是打开设置瞬间的掉帧来源 */
   background: var(--surface-solid);
+}
+/* 分组切换：内容沿导航方向轻微浮入淡出（v-show 重新显示时由浏览器重放，
+   不依赖 JS 过渡钩子）。页面级入场（view-page）已经播过一次，
+   所以只在切换过分组后才启用 */
+.group.sec-in {
+  animation: sec-in 280ms var(--ease-soft);
+}
+@keyframes sec-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.group.sec-in.up {
+  animation-name: sec-in-up;
+}
+@keyframes sec-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 .group h2 {
   font-size: calc(12px * var(--ui-zoom, 1));
@@ -1078,6 +1135,18 @@ async function relaunchOobe(): Promise<void> {
 .note {
   font-size: calc(11.5px * var(--ui-zoom, 1));
   color: var(--text-3);
+}
+/* 确认对话框：与工作区各确认框同一套正文与按钮排布 */
+.confirm-text {
+  font-size: calc(13px * var(--ui-zoom, 1));
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.confirm-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }
 /* ---------- 启动动画款式：缩略示意 + 名称与一句描述 ---------- */
 .styles {

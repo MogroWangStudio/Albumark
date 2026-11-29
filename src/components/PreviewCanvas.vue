@@ -2162,10 +2162,12 @@ watch(
   { deep: true },
 )
 
-// 打开项目后的第一张照片回到适应视图；浏览中切换照片保持当前缩放与
+// 打开项目后的第一张照片回到「默认缩放」；浏览中切换照片保持当前缩放与
 // 视角（对比同一张的不同部位、或按固定比例过片时，视图不该被打断）。
 // 照片还没装载（渐进补齐未轮到）就按需读取这一张，预览不必等整批队列，
-// 装载完成后 watch 自动渲染
+// 装载完成后 watch 自动渲染。
+// immediate：组件挂载时若已有当前照片（先有项目、后挂载预览），首次渲染
+// 同样应用默认缩放，而不是停留在初始的适应窗口
 let lastActiveId: string | null = null
 watch(
   () => active.value?.id,
@@ -2176,6 +2178,7 @@ watch(
     lastActiveId = id ?? null
     void ws.ensureImageLoaded(id)
   },
+  { immediate: true },
 )
 
 // 离开调节页也结束取样，避免十字光标残留在裁剪 / 导出页
