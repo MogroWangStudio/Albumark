@@ -1,0 +1,59 @@
+name: 失败任务自动重试
+
+# 背景：GitHub 托管 runner（尤其 macOS arm64）容量紧张时，任务排队到 15 分钟仍拿不到
+# 机器，会直接以「The job was not acquired by Runner of type hosted even after multiple
+# attempts」取消——代码一行都没跑，Release 流水线因此在最后的「发布」处被整个跳过
+# （release 依赖 build-macos 成功）。这种失败无法在 YAML 里自愈，只能等整条 run
+# 结束后补一次重跑。
+#
+# 判定刻意收紧，避免掩盖真实构建错误：
+#   · 只重跑「一步都没执行过」的失败任务（从未分配到 runner；真实失败至少跑过 Set up job）
+#   · 只在首次尝试后重跑一次（run_attempt == 1），不无限占用配额
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+permissions:
+  actions: write # 触发重跑
+  contents: read
+
+jobs:
+  rerun-starved:
+    name: 重跑未分配到 runner 的任务
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 找出一步未跑的失败任务
+        id: probe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          # steps 为空 = 从未拿到 runner
+          starved=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs" \
+            --jq '[.jobs[]
+                   | select(.conclusion == "failure" or .conclusion == "cancelled")
+                   | select((.steps | length) == 0)
+                   | .name] | join("、")')
+          echo "starved=${starved}" >> "$GITHUB_OUTPUT"
+          if [ -z "$starved" ]; then
+            echo "失败任务都实际执行过步骤，属真实构建失败——不重跑，请查看日志修复代码"
+          else
+            echo "未分配到 runner 的任务：${starved}"
+          fi
+
+      - name: 重跑失败任务
+        if: steps.probe.outputs.starved != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "自动重跑（并带起依赖它的发布任务）：${{ steps.probe.outputs.starved }}"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"

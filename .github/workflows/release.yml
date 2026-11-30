@@ -27,7 +27,16 @@ name: Release
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: macOS 构建用的 runner 标签（arm64 队列拥挤时可换 macos-14）
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-14
 
 concurrency:
   group: release
@@ -193,7 +202,10 @@ jobs:
     name: macOS arm64
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
-    runs-on: macos-15
+    # GitHub 托管 arm64 机器紧张时，任务会排队 15 分钟后以「not acquired by Runner」
+    # 直接取消（一步都没跑）。排队失败由 retry-failed.yml 自动重跑一次；
+    # 仍抢不到就手动触发本工作流并换 macos-14 再试。
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - name: 检出代码
