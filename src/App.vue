@@ -30,7 +30,7 @@ import AppTabs from '@/components/ui/AppTabs.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
 import { isCapacitor, isTauri, pickImagePaths } from '@/core/platform'
 import { isImportableImage } from '@/core/imageFormat'
-import { projectMomentum, springTo, type SpringHandle } from '@/core/spring'
+import { useDockDrag, type DockSide } from '@/core/dockdrag'
 import { baseName } from '@/core/fs'
 import { useI18n } from '@/i18n'
 import { toast } from '@/stores/toast'
@@ -66,10 +66,9 @@ const view = ref<'main' | 'studio' | 'settings'>('main')
 const urlOpen = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragDepth = ref(0)
-/** 悬浮操作面板：进入项目自动展开，工作区页面自动收起 */
+/** 两块悬浮面板：进入项目自动展开，工作区页面自动收起 */
 const panelOpen = ref(true)
-/** 面板吸附边：可按住顶栏拖动，松手吸附左缘或右缘 */
-const panelSide = ref<'left' | 'right'>('right')
+const libraryOpen = ref(true)
 
 const hasImages = computed(() => images.count > 0)
 /** 工作区门控：未进入项目时显示工作区页面 */
@@ -78,7 +77,10 @@ const inProject = computed(() => ws.inProject)
 watch(
   () => ws.inProject,
   (v) => {
-    if (v) panelOpen.value = true
+    if (v) {
+      panelOpen.value = true
+      libraryOpen.value = true
+    }
   },
 )
 
@@ -212,49 +214,70 @@ async function watchNativeDrop(): Promise<void> {
   }
 }
 
-/* ---------- 悬浮面板：顶栏拖动 + 左右吸附 ---------- */
+/* ---------- 悬浮面板：操作面板与侧边照片栏，各贴一侧，可按住标题栏拖动换边 ---------- */
 
-const PANEL_W = 342
-const PANEL_EDGE = 12
-const wsEl = ref<HTMLElement | null>(null)
-const wsWidth = ref(0)
-/** 面板 wrapper 的水平位移（相对停靠左缘的位置） */
-const panelX = ref(0)
-const dragging = ref(false)
-let snapAnim: SpringHandle | null = null
-let dragGesture: {
-  grabDx: number
-  wsLeft: number
-  /** 按下时实测的工作区宽度：拖动夹紧以此为基准，不受切页后的缓存过期影响 */
-  wsW: number
-  hist: { x: number; t: number }[]
-} | null = null
-
+/** 窄屏（≤900px）：两块面板都走底部形态，不拖动、不吸附 */
 const narrowQuery =
   typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia('(max-width: 900px)')
     : null
 const isNarrow = ref(!!narrowQuery?.matches)
 
-function snapXFor(side: 'left' | 'right'): number {
-  if (side === 'left') return 0
-  return Math.max(0, wsWidth.value - PANEL_W - PANEL_EDGE * 2)
-}
+const PANEL_W = 342
+const PANEL_EDGE = 12
+/** 侧边照片栏贴边时与吸附缘的留白 */
+const LIBRARY_EDGE = 12
+/** 侧边照片栏的宽度构成：内边距 ×2 + 各列缩略图 + 列间格距 + 滚动条槽位（与 LibraryStrip 的样式一致） */
+const LIBRARY_PAD = 10
+const LIBRARY_GAP = 8
+const LIBRARY_GUTTER = 10
 
-function stopSnap(): void {
-  snapAnim?.stop()
-  snapAnim = null
-}
+const wsEl = ref<HTMLElement | null>(null)
+const wsWidth = ref(0)
 
-watch([wsWidth, panelSide], () => {
-  if (dragging.value || isNarrow.value) return
-  stopSnap()
-  panelX.value = snapXFor(panelSide.value)
+/** 操作面板 / 侧边照片栏各自吸附在哪一侧（默认一右一左） */
+const panelSide = ref<DockSide>('right')
+const librarySide = ref<DockSide>('left')
+
+const other = (s: DockSide): DockSide => (s === 'left' ? 'right' : 'left')
+
+/** 侧边照片栏形态：设置选了侧边，且不在窄屏（窄屏没有侧边空间，一律按底部渲染） */
+const sideLibrary = computed(() => settings.libraryBar === 'side' && !isNarrow.value)
+
+const libraryWidth = computed(
+  () =>
+    LIBRARY_PAD * 2 +
+    settings.libraryColumns * settings.libraryThumbSize +
+    (settings.libraryColumns - 1) * LIBRARY_GAP +
+    LIBRARY_GUTTER,
+)
+
+/* 两块面板永不同侧：谁被拖到对方那一侧，对方就平滑让到另一侧。
+   拖动 / 投影 / 弹簧吸附的实现见 core/dockdrag.ts */
+const panelDrag = useDockDrag({
+  host: wsEl,
+  hostWidth: wsWidth,
+  width: () => PANEL_W,
+  edge: PANEL_EDGE,
+  side: panelSide,
+  disabled: isNarrow,
+  onSettle: (side) => {
+    if (sideLibrary.value && librarySide.value === side) libraryDrag.relocate(other(side))
+  },
 })
-
-watch(isNarrow, (v) => {
-  if (v) stopSnap()
+const libraryDrag = useDockDrag({
+  host: wsEl,
+  hostWidth: wsWidth,
+  width: () => libraryWidth.value,
+  edge: LIBRARY_EDGE,
+  side: librarySide,
+  disabled: computed(() => !sideLibrary.value),
+  onSettle: (side) => {
+    if (panelSide.value === side) panelDrag.relocate(other(side))
+  },
 })
+const panelDragging = panelDrag.dragging
+const libraryDragging = libraryDrag.dragging
 
 let wsRo: ResizeObserver | null = null
 
@@ -272,72 +295,40 @@ watch(wsEl, (el) => {
   wsWidth.value = el?.getBoundingClientRect().width ?? 0
 })
 
-function onPanelDragDown(e: PointerEvent): void {
-  if (isNarrow.value) return
-  const t = e.target as HTMLElement
-  if (t.closest('button, input, .tabs')) return
-  const head = e.currentTarget as HTMLElement
-  const wsRect = wsEl.value?.getBoundingClientRect()
-  if (!wsRect || !wsRect.width) return
-  head.setPointerCapture(e.pointerId)
-  stopSnap()
-  dragGesture = {
-    grabDx: e.clientX - (wsRect.left + PANEL_EDGE + panelX.value),
-    wsLeft: wsRect.left,
-    wsW: wsRect.width,
-    hist: [{ x: e.clientX, t: performance.now() }],
-  }
-  dragging.value = true
-}
-
-function onPanelDragMove(e: PointerEvent): void {
-  const g = dragGesture
-  if (!g) return
-  const min = -PANEL_EDGE
-  const max = Math.max(min, g.wsW - PANEL_W - PANEL_EDGE * 2 + PANEL_EDGE)
-  const x = Math.min(max, Math.max(min, e.clientX - g.grabDx - g.wsLeft - PANEL_EDGE))
-  panelX.value = x
-  const now = performance.now()
-  g.hist.push({ x: e.clientX, t: now })
-  while (g.hist.length > 2 && now - g.hist[0]!.t > 90) g.hist.shift()
-}
-
-function onPanelDragUp(e: PointerEvent): void {
-  const g = dragGesture
-  dragGesture = null
-  dragging.value = false
-  if (!g) return
-  ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
-  // 松手时先同步一次实测宽度，避免吸附目标算在过期值上
-  const rectNow = wsEl.value?.getBoundingClientRect()
-  if (rectNow?.width) wsWidth.value = rectNow.width
-  // 由最近 ~90ms 的位移估计释放速度，投影出自然停靠点再吸附
-  const first = g.hist[0]!
-  const last = g.hist[g.hist.length - 1]!
-  const dt = Math.max(1, last.t - first.t) / 1000
-  const vx = (last.x - first.x) / dt
-  const projected = panelX.value + projectMomentum(vx)
-  const leftCenter = 0 + PANEL_W / 2
-  const rightCenter = snapXFor('right') + PANEL_W / 2
-  panelSide.value = Math.abs(projected - leftCenter) < Math.abs(projected - rightCenter) ? 'left' : 'right'
-  const target = snapXFor(panelSide.value)
-  snapAnim = springTo(panelX.value, target, {
-    velocity: vx,
-    bounce: Math.abs(vx) > 250 ? 0.2 : 0,
-    response: 0.4,
-    onUpdate: (v) => (panelX.value = v),
-    onSettle: () => (snapAnim = null),
-  })
-}
-
-const wrapStyle = computed(() =>
-  isNarrow.value ? undefined : { transform: `translateX(${panelX.value}px)` },
+/** 位置壳的样式：只承担水平位移（拖动与吸附都落在它身上）；窄屏下交给底部形态的 CSS */
+const panelWrapStyle = computed(() =>
+  isNarrow.value ? undefined : { transform: `translateX(${panelDrag.x.value}px)` },
 )
+/** 侧边照片栏：绝对定位在工作区一侧，宽度随「列数 × 缩略图」设置变化，位移来自吸附手势 */
+const libraryStyle = computed(() => ({
+  width: `${libraryWidth.value}px`,
+  transform: `translateX(${libraryDrag.x.value}px)`,
+}))
 
-/** 预览与空状态问候页共用：面板展开时让出的宽度（0 = 面板收起 / 未进项目 / 移动端底部形态） */
+/** 操作面板展开时让出的宽度（0 = 面板收起 / 未进项目 / 移动端底部形态） */
 const panelInset = computed(() =>
   inProject.value && panelOpen.value && !isNarrow.value ? PANEL_W + PANEL_EDGE * 2 : 0,
 )
+
+/** 侧边照片栏展开时让出的宽度 */
+const libraryInset = computed(() =>
+  inProject.value && libraryOpen.value && sideLibrary.value ? libraryWidth.value + LIBRARY_EDGE * 2 : 0,
+)
+
+/**
+ * 预览左右两侧各让出多少：操作面板与侧边照片栏各占一侧（永不同侧，
+ * 见上面两个 onSettle），照片始终以两侧之间的空白为可用区域。
+ */
+const insetLeft = computed(() => {
+  if (panelSide.value === 'left') return panelInset.value
+  if (librarySide.value === 'left') return libraryInset.value
+  return 0
+})
+const insetRight = computed(() => {
+  if (panelSide.value === 'right') return panelInset.value
+  if (librarySide.value === 'right') return libraryInset.value
+  return 0
+})
 
 /** 移动端底部抽屉弹起时让出的高度：预览中心上移到抽屉上方的剩余区域 */
 const panelBottomInset = computed(() => {
@@ -628,7 +619,8 @@ onBeforeUnmount(() => {
   capBack = null
   wsRo?.disconnect()
   unlistenDrop?.()
-  stopSnap()
+  panelDrag.stop()
+  libraryDrag.stop()
 })
 </script>
 
@@ -663,8 +655,8 @@ onBeforeUnmount(() => {
               key="preview"
               ref="previewRef"
               class="page-page"
-              :panel-inset="panelInset"
-              :panel-side="panelSide"
+              :inset-left="insetLeft"
+              :inset-right="insetRight"
               :panel-bottom-inset="panelBottomInset"
               @ctx="onPreviewCtx"
               @relink="relinkOne"
@@ -683,15 +675,15 @@ onBeforeUnmount(() => {
         </main>
 
           <!-- 悬浮操作面板：吸附左/右缘，顶栏可按住拖动；工作区页面自动收起 -->
-          <aside v-if="inProject" class="inspector-wrap" :class="`side-${panelSide}`" :style="wrapStyle">
+          <aside v-if="inProject" class="inspector-wrap" :class="`side-${panelSide}`" :style="panelWrapStyle">
             <!-- 收起/展开用纯 CSS 过渡：由渲染管线推进，WebView 渲染停滞时也不会卡住状态 -->
-            <section class="inspector" :class="{ dragging, closed: !panelOpen }">
+            <section class="inspector" :class="{ dragging: panelDragging, closed: !panelOpen }">
                 <div
                   class="inspector-head"
-                  @pointerdown="onPanelDragDown"
-                  @pointermove="onPanelDragMove"
-                  @pointerup="onPanelDragUp"
-                  @pointercancel="onPanelDragUp"
+                  @pointerdown="panelDrag.onDown"
+                  @pointermove="panelDrag.onMove"
+                  @pointerup="panelDrag.onUp"
+                  @pointercancel="panelDrag.onUp"
                 >
                   <AppTabs
                     v-model="adjust.panel"
@@ -727,9 +719,37 @@ onBeforeUnmount(() => {
             <ChevronLeft v-if="panelSide === 'right'" :size="15" />
             <ChevronRight v-else :size="15" />
           </button>
+
+          <!-- 侧边照片列表栏的展开把手（卡片收起时贴边显示） -->
+          <button
+            v-show="inProject && hasImages && sideLibrary && !libraryOpen"
+            class="panel-tab"
+            :class="`side-${librarySide}`"
+            :title="t('展开照片列表')"
+            @click="libraryOpen = true"
+          >
+            <ChevronLeft v-if="librarySide === 'right'" :size="15" />
+            <ChevronRight v-else :size="15" />
+          </button>
         </div>
 
-        <LibraryStrip v-if="inProject && hasImages" @photo-ctx="onPhotoCtx" />
+        <!-- 照片列表栏：底部形态在列流里占一条高度；侧边形态绝对定位成悬浮卡片。
+             两种形态是同一个组件实例，切换时缩略图与选择状态都不重建 -->
+        <LibraryStrip
+          v-if="inProject && hasImages"
+          :style="sideLibrary ? libraryStyle : undefined"
+          :layout="sideLibrary ? 'side' : 'bottom'"
+          :side="librarySide"
+          :open="libraryOpen"
+          :dragging="libraryDragging"
+          :columns="settings.libraryColumns"
+          :thumb-size="settings.libraryThumbSize"
+          @photo-ctx="onPhotoCtx"
+          @update:open="libraryOpen = $event"
+          @head-down="libraryDrag.onDown"
+          @head-move="libraryDrag.onMove"
+          @head-up="libraryDrag.onUp"
+        />
     </div>
 
     <UrlImportDialog :open="urlOpen" @close="urlOpen = false" />
@@ -809,6 +829,15 @@ onBeforeUnmount(() => {
   z-index: 20;
   will-change: transform;
   pointer-events: none;
+}
+/* 侧边照片列表栏：绝对定位成悬浮卡片（与操作面板同构），位移与宽度由内联样式给出 */
+.strip.side {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 20;
+  will-change: transform;
 }
 .inspector {
   pointer-events: auto;

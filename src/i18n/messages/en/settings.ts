@@ -100,14 +100,23 @@ const messages: Record<string, string> = {
   "重新预览": "Play again",
 
   "默认缩放": "Default zoom",
-  "首次进入项目或首次渲染时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放":
-    "Zoom applied when a project is first opened or first rendered; 100% means fit to window. Browsing between photos keeps the current zoom",
-  "用滚轮或双指可以缩到的最小比例；双击复位回到适应窗口":
-    "Smallest scale reachable by wheel or pinch; double-click resets to fit",
+  "首次进入项目时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放。不受最小缩放限制":
+    "Zoom applied when a project first opens; 100% fits the window. Browsing between photos keeps the current zoom. Not limited by the minimum zoom",
+  "滚轮或双指能缩到的最小比例；双击复位回到适应窗口":
+    "Smallest scale reachable by wheel or pinch; double-click returns to fit",
   "最小缩放": "Minimum zoom",
   "放大平移安全区": "Zoomed pan safety zone",
+  "平移安全区": "Pan safety margin",
+  "照片可被拖离原位的额外边距，放大或缩小时都生效；数值越大推得越远，0 为最多贴边":
+    "Extra margin the photo can be dragged away from its place, at any zoom; larger values push it farther, 0 keeps it flush",
   "安全区": "Safety zone",
   "双击复位": "Double-click to reset",
+  "照片列表栏": "Photo list bar",
+  "底部是预览下方的单行横条；侧边是与操作面板同款的悬浮卡片，按住标题栏拖动可换边，拖到与操作面板同侧时两者自动互换":
+    "Bottom is a single row under the preview; Side is a floating card like the control panel. Drag its title bar to switch sides — when both land on the same side they swap automatically",
+  "底部": "Bottom",
+  "侧边": "Side",
+  "缩略图大小": "Thumbnail size",
   "渲染质量": "Render quality",
   "自适应": "Adaptive",
   "极致": "Maximum",
@@ -214,6 +223,8 @@ const messages: Record<string, string> = {
   "用作止色": "Use as the end color",
   "角度": "Angle",
   "不透明度": "Opacity",
+  "帧率": "Frame rate",
+  "帧率越高动效越顺滑，也越费电；页面隐藏、离开工作区或系统要求减少动态效果时，动效会自动暂停。": "Higher frame rates look smoother and use more power. The animation pauses when the page is hidden, you leave the workspace, or the system asks for reduced motion.",
   "页面隐藏、离开工作区或系统要求减少动态效果时，动效会自动暂停。": "The animation pauses automatically when the page is hidden, you leave the workspace, or the system asks for reduced motion.",
   "跟随主题": "Follow theme",
   "纯色": "Solid",
@@ -229,6 +240,8 @@ const messages: Record<string, string> = {
   "指针划过泛起涟漪，静置时自己泛起": "Ripples bloom under the pointer and drift in while idle",
   "项目封面排成斜行缓慢流动": "Project covers drift across tilted rows",
   "品牌图形循环浮现与甩出": "The brand mark fades in and its triangles flick out",
+  "工作项目里的照片排成斜行缓慢流动": "Photos from your work projects drift across tilted rows",
+  "品牌图形在随机位置勾勒浮现再淡出": "The brand mark is outlined at random spots, fills in, then fades",
 }
 
 export default messages

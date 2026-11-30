@@ -45,6 +45,8 @@ export interface ProjectMeta {
   /** 扫描时带出的首张照片引用（缩略图卡片用，不写盘） */
   coverStoredAs?: string
   coverSourcePath?: string
+  /** 扫描时带出的全部照片引用（照片墙随机抽样用，不写盘；旧路径没带时回落到首图） */
+  photoRefs?: PrjImageRef[]
 }
 
 interface PrjImageRef {
@@ -165,14 +167,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     projectThumbs.value = next
   }
 
-  /** 首图缩略图：读首张照片，解码时直接缩到 480px 宽生成对象 URL（缩略图卡片背景用） */
-  async function makeThumb(p: ProjectMeta): Promise<string | null> {
-    const path = p.coverStoredAs
-      ? await fs.joinPath(p.path, 'images', p.coverStoredAs)
-      : p.coverSourcePath
-    if (!path) return null
+  /** 读一张照片，解码时直接缩到 480px 宽生成对象 URL（缩略图卡片与照片墙共用） */
+  async function thumbFromPath(path: string, name: string): Promise<string | null> {
     const bytes = await fs.readFile(path)
-    const format = resolveImageFormat(bytes, p.coverStoredAs ?? p.coverSourcePath ?? '')
+    const format = resolveImageFormat(bytes, name)
     const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: imageMime(format ?? 'jpg') })
     // 解码即降采样：安卓上 50MP 首图整图解码要数秒、上百 MB，
     // 只给卡片背景用不值得
@@ -193,6 +191,107 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  /** 项目首图的磁盘路径：copy 取项目 images/ 内的文件，link 取源文件 */
+  async function coverPathOf(p: ProjectMeta): Promise<string | null> {
+    if (p.coverStoredAs) return await fs.joinPath(p.path, 'images', p.coverStoredAs)
+    return p.coverSourcePath ?? null
+  }
+
+  /** 首图缩略图：读首张照片（缩略图卡片背景用） */
+  async function makeThumb(p: ProjectMeta): Promise<string | null> {
+    const path = await coverPathOf(p)
+    if (!path) return null
+    return await thumbFromPath(path, p.coverStoredAs ?? p.coverSourcePath ?? '')
+  }
+
+  /* ---------- 照片墙：从工作项目的照片里随机抽样 ----------
+     不再只用首图：每个工作项目各随机抽一张，项目太少时再从各项目其余
+     照片里补，凑够 WALL_MIN 张（总数不超过 WALL_MAX）。项目集合或任一项目
+     的照片数变了才重抽，同一次运行里切页不会换来换去。 */
+
+  /** 照片墙用的缩略图对象 URL 列表（背景「照片墙」动效） */
+  const wallPhotos = ref<string[]>([])
+  const WALL_MIN = 8
+  const WALL_MAX = 24
+  let wallSeq = 0
+  let wallStamp = ''
+
+  function wallSignature(): string {
+    return projects.value.map((p) => `${p.id}|${p.count}`).join(',')
+  }
+
+  /** 照片引用的磁盘路径：copy 取项目 images/ 内的文件，link 取源文件 */
+  async function refPath(p: ProjectMeta, r: PrjImageRef): Promise<string | null> {
+    if (r.storedAs) return await fs.joinPath(p.path, 'images', r.storedAs)
+    return r.sourcePath ?? null
+  }
+
+  function setWallPhotos(next: string[]): void {
+    for (const url of wallPhotos.value) {
+      if (!next.includes(url)) URL.revokeObjectURL(url)
+    }
+    wallPhotos.value = next
+  }
+
+  function shuffle<T>(list: T[]): T[] {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[list[i], list[j]] = [list[j]!, list[i]!]
+    }
+    return list
+  }
+
+  /** 按上面的规则抽一批照片并生成缩略图；结果逐张发布，背景层跟着增量重建 */
+  async function refreshWall(): Promise<void> {
+    const seq = ++wallSeq
+    const stamp = wallSignature()
+    if (stamp === wallStamp && wallPhotos.value.length) return
+    wallStamp = stamp
+    // 各项目洗牌后的候选队列：首图也可能被抽到，但不总是它
+    const pools = shuffle(
+      projects.value.map((p) => ({
+        p,
+        refs: shuffle((p.photoRefs ?? []).filter((r) => r && (r.storedAs || r.sourcePath))),
+      })),
+    )
+    const picks: { p: ProjectMeta; r?: PrjImageRef }[] = []
+    const withRefs = pools.filter((x) => x.refs.length > 0)
+    // 第一轮：每个项目一张
+    for (const x of withRefs) picks.push({ p: x.p, r: x.refs.pop() })
+    // 不足 WALL_MIN 张：各项目轮流再补
+    let guard = 0
+    while (picks.length < WALL_MIN && withRefs.some((x) => x.refs.length > 0) && guard++ < 200) {
+      for (const x of withRefs) {
+        if (picks.length >= WALL_MIN) break
+        const r = x.refs.pop()
+        if (r) picks.push({ p: x.p, r })
+      }
+    }
+    // 一个项目都没有完整清单（导入后尚未重扫）：退回首图
+    if (!withRefs.length) {
+      for (const p of projects.value) picks.push({ p })
+    }
+    const urls: string[] = []
+    for (const pick of picks.slice(0, WALL_MAX)) {
+      try {
+        const cover = pick.p.coverStoredAs ?? pick.p.coverSourcePath ?? ''
+        const path = pick.r ? await refPath(pick.p, pick.r) : await coverPathOf(pick.p)
+        if (!path) continue
+        const url = await thumbFromPath(path, pick.r?.name ?? cover)
+        if (seq !== wallSeq) {
+          if (url) URL.revokeObjectURL(url)
+          return
+        }
+        if (url) {
+          urls.push(url)
+          setWallPhotos([...urls])
+        }
+      } catch {
+        /* 照片不可读（失联链接）：跳过这一张 */
+      }
+    }
+  }
+
   /**
    * 刷新工作区统计：当前目录各项目体积、全部工作目录体积、缩略图卡片首图。
    * 同一时间只认最后一次调用；已按「路径 + 数量 + 首图」缓存的结果不重复扫。
@@ -201,10 +300,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!fsAvailable) return
     const seq = ++statsSeq
     const showSizes = settings.showFileSizes
-    // 首图缩略图：缩略图卡片要用，工作区背景是「照片墙」动效时也要用
-    const wantThumb =
-      settings.projectCardStyle === 'thumbnail' ||
-      (settings.bgPreset === 'canvas' && settings.bgCanvasEffect === 'photos')
+    // 首图缩略图：缩略图卡片要用（照片墙另有一套随机抽样，见 refreshWall）
+    const wantThumb = settings.projectCardStyle === 'thumbnail'
     const ids = new Set(projects.value.map((p) => p.id))
     let cursor = 0
     // 清掉已不存在的项目记录
@@ -281,31 +378,37 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
       await Promise.all([dWorker(), dWorker()])
     }
-    if (seq !== statsSeq || !wantThumb) return
-    // 首图缩略图：并发 2，结果按「路径 + 数量 + 首图」缓存
-    const tPool = projects.value.filter(
-      (p) => force || thumbStamp.get(p.id) !== projectStamp(p) || !thumbUrls.has(p.id),
-    )
-    cursor = 0
-    const tWorker = async (): Promise<void> => {
-      while (cursor < tPool.length) {
-        const p = tPool[cursor++]
-        try {
-          const url = await makeThumb(p)
-          if (seq !== statsSeq) {
-            if (url) URL.revokeObjectURL(url)
-            return
+    if (seq !== statsSeq) return
+    if (wantThumb) {
+      // 首图缩略图：并发 2，结果按「路径 + 数量 + 首图」缓存
+      const tPool = projects.value.filter(
+        (p) => force || thumbStamp.get(p.id) !== projectStamp(p) || !thumbUrls.has(p.id),
+      )
+      cursor = 0
+      const tWorker = async (): Promise<void> => {
+        while (cursor < tPool.length) {
+          const p = tPool[cursor++]
+          try {
+            const url = await makeThumb(p)
+            if (seq !== statsSeq) {
+              if (url) URL.revokeObjectURL(url)
+              return
+            }
+            if (url) {
+              setProjectThumb(p.id, url)
+              thumbStamp.set(p.id, projectStamp(p))
+            }
+          } catch {
+            /* 首图不可读（失联链接）：卡片回落到纯色底 */
           }
-          if (url) {
-            setProjectThumb(p.id, url)
-            thumbStamp.set(p.id, projectStamp(p))
-          }
-        } catch {
-          /* 首图不可读（失联链接）：卡片回落到纯色底 */
         }
       }
+      await Promise.all([tWorker(), tWorker()])
     }
-    await Promise.all([tWorker(), tWorker()])
+    // 照片墙：从工作项目的照片里随机抽样（纯净卡片样式下没有首图缩略图，也要走）
+    const wantWall = settings.bgPreset === 'canvas' && settings.bgCanvasEffect === 'photos'
+    if (seq !== statsSeq || !wantWall) return
+    await refreshWall()
   }
 
   const inProject = computed(() => current.value !== null)
@@ -497,7 +600,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const p = await fs.joinPath(dirPath, e.name)
       const m = (await fs.readJsonFile(await fs.joinPath(p, MANIFEST))) as ProjectManifest | null
       if (!m || !Array.isArray(m.images)) continue
-      const first = m.images.find((r) => r && (r.storedAs || r.sourcePath))
+      const valid = m.images.filter((r) => r && (r.storedAs || r.sourcePath))
       out.push({
         id: m.id,
         name: m.name || e.name,
@@ -506,8 +609,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         count: m.images.length,
         emoji: m.emoji,
         description: m.description,
-        coverStoredAs: first?.storedAs,
-        coverSourcePath: first?.sourcePath,
+        coverStoredAs: valid[0]?.storedAs,
+        coverSourcePath: valid[0]?.sourcePath,
+        photoRefs: valid,
       })
     }
     out.sort((a, b) => b.createdAt - a.createdAt)
@@ -1365,6 +1469,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     projectSizes,
     dirSizes,
     projectThumbs,
+    wallPhotos,
     refreshStats,
     inProject,
     subPage,

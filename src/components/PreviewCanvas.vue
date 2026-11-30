@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
-import { ChevronUp, Link2Off, MapPin, Pipette } from 'lucide-vue-next'
+import { ChevronUp, Link2Off, MapPin, Minus, Pipette, Plus } from 'lucide-vue-next'
 import AppButton from '@/components/ui/AppButton.vue'
 import { useI18n } from '@/i18n'
 import type { BackgroundLayer, ImageLayer, TextLayer, WatermarkLayer } from '@/types/watermark'
@@ -43,14 +43,14 @@ import { useWorkspaceStore } from '@/stores/workspace'
 
 const props = withDefaults(
   defineProps<{
-    /** 悬浮面板占用的水平宽度（CSS px），0 = 面板未展开 */
-    panelInset?: number
-    /** 面板吸附在哪一侧：可用区域让到另一侧 */
-    panelSide?: 'left' | 'right'
+    /** 左侧被悬浮面板占用的宽度（CSS px），0 = 该侧没有展开的面板 */
+    insetLeft?: number
+    /** 右侧被悬浮面板占用的宽度（CSS px） */
+    insetRight?: number
     /** 移动端底部抽屉占用的高度（CSS px），0 = 未弹起；预览中心相应上移 */
     panelBottomInset?: number
   }>(),
-  { panelInset: 0, panelSide: 'right', panelBottomInset: 0 },
+  { insetLeft: 0, insetRight: 0, panelBottomInset: 0 },
 )
 
 const emit = defineEmits<{ ctx: [e: MouseEvent]; relink: [id: string] }>()
@@ -132,12 +132,12 @@ const cvOverlay = ref<HTMLCanvasElement | null>(null)
 
 const view = reactive({ w: 0, h: 0, dpr: 1 })
 /**
- * 可用区域（CSS px，相对 frame）：悬浮面板展开时让出其一侧，
+ * 可用区域（CSS px，相对 frame）：左右两侧的悬浮面板各让出自己那一侧，
  * 图片的适应与居中都以这块区域为基准，面板收起后平滑归位。
  */
 const avail = reactive({ x: 0, y: 0, w: 0, h: 0 })
 let availAnim = 0
-/** 视图缩放：minZoom（安全区）= 适应窗口 */
+/** 视图缩放：1 = 适应窗口，下限见 minZoom */
 const zoom = ref(1)
 /** 平移（CSS px，相对可用区域中心） */
 const pan = reactive({ x: 0, y: 0 })
@@ -196,12 +196,9 @@ const transformableSel = computed(() => {
   const s = wm.selected
   return !!s && s.type !== 'border' && s.type !== 'background'
 })
-// 安全区下限会随「默认缩放」下探：默认 30% 时首次视图必须停得住，
-// 否则会被 100% 的最小缩放顶回适应窗口，设置等于失效；默认 ≥100% 时
-// 仍按安全区本身限制缩小边界
-const minZoom = computed(() =>
-  Math.min(1, Math.max(0.3, settings.minZoom, Math.min(1, settings.defaultZoom / 100))),
-)
+// 最小缩放只由「最小缩放」设置决定（30%–100%）。默认缩放不参与这里：
+// 它只管首次打开项目时停在哪一档，两者各管各的
+const minZoom = computed(() => Math.min(1, Math.max(0.3, settings.minZoom)))
 const perf = computed(() => perfFor(settings.previewQuality, settings.previewQualityValue))
 
 /* ---------- 可用区域：悬浮面板让位，中心偏移到剩余空白 ---------- */
@@ -214,14 +211,22 @@ interface Rect {
 }
 
 function targetAvail(): Rect {
-  const maxInset = Math.max(0, view.w - 80)
-  const inset = Math.min(Math.max(0, props.panelInset), maxInset)
+  // 两侧合计最多让到只剩 160px：窗口很窄、操作面板与侧边照片栏都在时，
+  // 照片不至于被挤没（按比例各让一步）
+  const room = Math.max(0, view.w - 160)
+  let left = Math.max(0, props.insetLeft)
+  let right = Math.max(0, props.insetRight)
+  const sum = left + right
+  if (sum > room && sum > 0) {
+    left = (left / sum) * room
+    right = (right / sum) * room
+  }
   const maxBottom = Math.max(0, view.h - 80)
   const bottom = Math.min(Math.max(0, props.panelBottomInset), maxBottom)
   return {
-    x: inset > 0 && props.panelSide === 'left' ? inset : 0,
+    x: left,
     y: 0,
-    w: view.w - inset,
+    w: view.w - left - right,
     h: view.h - bottom,
   }
 }
@@ -257,7 +262,7 @@ const availCx = (): number => avail.x + avail.w / 2
 const availCy = (): number => avail.y + avail.h / 2
 
 watch(
-  [() => props.panelInset, () => props.panelSide, () => props.panelBottomInset, () => view.w, () => view.h],
+  [() => props.insetLeft, () => props.insetRight, () => props.panelBottomInset, () => view.w, () => view.h],
   () => {
     // 局部变量避开 useI18n 的 t()，避免同名遮蔽
     const target = targetAvail()
@@ -282,6 +287,41 @@ const ZOOM_PRESETS: { label: string; value: number | 'fit' }[] = [
   { label: '150%', value: 1.5 },
   { label: '适应窗口', value: 'fit' },
 ]
+
+/** 缩放档位：药丸的加减按钮在相邻档位间移动，放大越多步子越大 */
+const ZOOM_STEPS = [0.3, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, MAX_ZOOM]
+
+/**
+ * 药丸加减一档：以视图中心为锚缩放（中心下的内容不动），平移量按比例跟随，
+ * 再由边界钳制收住。当前值正好在档位上时取相邻档，落在两档之间时取更近的
+ * 那一档方向上的下一档。
+ */
+function stepZoom(dir: 1 | -1): void {
+  zoomMenuOpen.value = false
+  const cur = zoom.value
+  const next =
+    dir > 0
+      ? ZOOM_STEPS.find((z) => z > cur + 0.001)
+      : [...ZOOM_STEPS].reverse().find((z) => z < cur - 0.001)
+  const target = Math.min(MAX_ZOOM, Math.max(minZoom.value, next ?? (dir > 0 ? MAX_ZOOM : minZoom.value)))
+  if (Math.abs(target - cur) < 0.0005) return
+  // 动画过程中不做边界钳制，目标平移量先按新缩放收进合法范围
+  const k = target / cur
+  const d = displaySize()
+  const tx = clampPanAxis(pan.x * k, d.w, avail.w, target, false, settings.panMargin)
+  const ty = clampPanAxis(pan.y * k, d.h, avail.h, target, false, settings.panMargin)
+  animateViewTo(target, tx, ty)
+}
+
+/** 药丸加减按钮的可用态：已到最小缩放 / 最大倍率时对应一侧禁用 */
+const canZoomOut = computed(() => zoom.value > minZoom.value + 0.001)
+const canZoomIn = computed(() => zoom.value < MAX_ZOOM - 0.001)
+
+/**
+ * 左下角浮层（缩放药丸 / 渲染与取样提示）的水平位置：让开左侧展开的悬浮面板，
+ * 否则会被面板盖住点不到；过渡与可用区域的让位动画同拍（220ms）。
+ */
+const cornerStyle = computed(() => ({ left: `calc(${props.insetLeft}px + 10px + var(--safe-left))` }))
 
 /** 提供给右键菜单等外部调用 */
 function setZoom(z: number): void {
@@ -2246,13 +2286,15 @@ function onPointerUp(e: PointerEvent): void {
   settleDragGesture(g)
   scheduleOverlay()
 
-  // 双击/双触：快速且几乎未移动的两次点按 → 放大/还原
+  // 双击/双触：快速且几乎未移动的两次点按 → 回到适应窗口 / 放大
   const now = performance.now()
   const isTap = pt && !pt.moved && now - pt.downT < 300
   if (isTap && lastTap && now - lastTap.t < 340 && Math.hypot(pt!.x - lastTap.x, pt!.y - lastTap.y) < 28) {
     lastTap = null
-    if (zoom.value > minZoom.value + 0.01) {
-      animateViewTo(minZoom.value, 0, 0)
+    // 不在适应窗口（放大或缩小于它）就回到适应窗口；已经在适应窗口则放大。
+    // 不能拿最小缩放当复位目标：最小缩放低于 100% 时，双击会把照片缩小而不是放大
+    if (Math.abs(zoom.value - 1) > 0.01) {
+      animateViewTo(1, 0, 0)
     } else {
       // 计算锚定该点、且已约束到边界内的目标视图，再从当前值动画过去
       const c = relCenter(pt!.x, pt!.y)
@@ -2319,9 +2361,9 @@ function scheduleHiRes(): void {
 function resetView(): void {
   stopViewAnim()
   // 默认缩放（100 = 适应窗口）只在「首次查看」时应用：打开项目后的第一张、
-  // 或重新进入照片；浏览中切图由 lastActiveId 守卫保持当前缩放
-  const target = settings.defaultZoom / 100
-  zoom.value = Math.min(MAX_ZOOM, Math.max(minZoom.value, target))
+  // 或重新进入照片；浏览中切图由 lastActiveId 守卫保持当前缩放。
+  // 不受最小缩放钳制——它只决定打开时停在哪一档，之后一旦缩放才受下限约束
+  zoom.value = Math.min(MAX_ZOOM, Math.max(0.3, settings.defaultZoom / 100))
   pan.x = 0
   pan.y = 0
 }
@@ -2611,23 +2653,44 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <Transition name="fade">
-      <div v-if="rendering && !adjust.pickingWb" class="render-hint" aria-hidden="true">
+      <div v-if="rendering && !adjust.pickingWb" class="render-hint" :style="cornerStyle" aria-hidden="true">
         <span class="render-spin" />{{ t('渲染中') }}
       </div>
     </Transition>
     <Transition name="fade">
-      <div v-if="adjust.pickingWb" class="pick-hint" aria-hidden="true">
+      <div v-if="adjust.pickingWb" class="pick-hint" :style="cornerStyle" aria-hidden="true">
         <Pipette :size="12" />{{ t('点按画面中的中性灰或白色') }}
       </div>
     </Transition>
-    <button
-      class="zoom-badge"
-      :class="{ open: zoomMenuOpen }"
-      :title="t('缩放预设')"
-      @click.stop="zoomMenuOpen = !zoomMenuOpen"
-    >
-      {{ Math.round(zoom * 100) }}%
-      <ChevronUp class="zoom-caret" :size="11" />
+    <!-- 缩放药丸：左右加减一档，中间数值点开预设菜单 -->
+    <div class="zoom-pill" :style="cornerStyle">
+      <button
+        class="zoom-step"
+        :title="t('缩小')"
+        :aria-label="t('缩小')"
+        :disabled="!canZoomOut"
+        @click="stepZoom(-1)"
+      >
+        <Minus :size="12" />
+      </button>
+      <button
+        class="zoom-badge"
+        :class="{ open: zoomMenuOpen }"
+        :title="t('缩放预设')"
+        @click.stop="zoomMenuOpen = !zoomMenuOpen"
+      >
+        <span class="zoom-val">{{ Math.round(zoom * 100) }}%</span>
+        <ChevronUp class="zoom-caret" :size="11" />
+      </button>
+      <button
+        class="zoom-step"
+        :title="t('放大')"
+        :aria-label="t('放大')"
+        :disabled="!canZoomIn"
+        @click="stepZoom(1)"
+      >
+        <Plus :size="12" />
+      </button>
       <Transition name="zoom-pop">
         <div v-if="zoomMenuOpen" class="zoom-pop" @click.stop>
           <button
@@ -2641,7 +2704,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </Transition>
-    </button>
+    </div>
   </div>
 </template>
 
@@ -2685,7 +2748,8 @@ onBeforeUnmount(() => {
 /* 吸管提示：与渲染提示同位置同风格，同一时刻只会出现一个 */
 .pick-hint {
   position: absolute;
-  left: calc(10px + var(--safe-left));
+  /* left 由内联样式给出：让开左侧的悬浮面板，过渡与可用区域的让位动画同拍 */
+  transition: left 220ms var(--ease-soft);
   bottom: calc(40px + var(--safe-bottom));
   z-index: 5;
   display: inline-flex;
@@ -2765,7 +2829,8 @@ onBeforeUnmount(() => {
 /* 渲染中提示：与缩放药丸同风格的小徽章 */
 .render-hint {
   position: absolute;
-  left: calc(10px + var(--safe-left));
+  /* left 由内联样式给出：让开左侧的悬浮面板，过渡与可用区域的让位动画同拍 */
+  transition: left 220ms var(--ease-soft);
   bottom: calc(40px + var(--safe-bottom));
   z-index: 5;
   display: inline-flex;
@@ -2836,45 +2901,86 @@ onBeforeUnmount(() => {
     animation-duration: 2s;
   }
 }
-.zoom-badge {
+/* 缩放药丸：一枚材质胶囊里并排「减 / 数值 / 加」，三者各有独立点击区 */
+.zoom-pill {
   position: absolute;
-  left: calc(10px + var(--safe-left));
+  /* left 由内联样式给出：让开左侧的悬浮面板，过渡与可用区域的让位动画同拍 */
   bottom: calc(10px + var(--safe-bottom));
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  gap: 0;
-  padding: 3px 9px;
+  padding: 2px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
   backdrop-filter: var(--blur-material);
   -webkit-backdrop-filter: var(--blur-material);
+  transition:
+    left 220ms var(--ease-soft),
+    border-color var(--dur-hover) var(--ease-soft);
+}
+.zoom-pill:hover {
+  border-color: var(--line-strong);
+}
+.zoom-step {
+  width: 22px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--text-3);
+  transition:
+    color var(--dur-hover) var(--ease-soft),
+    background var(--dur-hover) var(--ease-soft),
+    transform var(--dur-fast) var(--ease),
+    opacity var(--dur-hover) var(--ease-soft);
+}
+.zoom-step:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+/* 按下即缩：反馈落在 pointer-down，不等松手 */
+.zoom-step:active:not(:disabled) {
+  transform: scale(0.84);
+}
+.zoom-step:disabled {
+  opacity: 0.35;
+}
+.zoom-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
   font-size: calc(11px * var(--ui-zoom, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
-  transition: color var(--dur-hover) var(--ease-soft), border-color var(--dur-hover) var(--ease-soft),
-    padding var(--dur-hover) var(--ease-soft);
-}
-/* 箭头默认不占位，悬停 / 打开时药丸扩宽、箭头滑入 */
-.zoom-caret {
-  width: 0;
-  opacity: 0;
-  overflow: hidden;
-  transform: translateY(1px);
-  transition: opacity var(--dur-hover) var(--ease-soft), transform var(--dur-hover) var(--ease-soft),
-    width var(--dur-hover) var(--ease-soft), margin-left var(--dur-hover) var(--ease-soft);
+  transition:
+    color var(--dur-hover) var(--ease-soft),
+    background var(--dur-hover) var(--ease-soft);
 }
 .zoom-badge:hover,
 .zoom-badge.open {
   color: var(--text);
-  border-color: var(--line-strong);
-  padding-right: 6px;
+  background: var(--hover);
+}
+/* 数值区留足四位数宽度：75% → 100% 位数变化时两侧按钮不左右跳 */
+.zoom-val {
+  min-width: 2.7em;
+  text-align: center;
+}
+/* 箭头常驻占位、只切透明度：悬停时药丸不扩宽，右侧加号不会被推走 */
+.zoom-caret {
+  width: 11px;
+  margin-left: 2px;
+  opacity: 0;
+  transform: translateY(1px);
+  transition:
+    opacity var(--dur-hover) var(--ease-soft),
+    transform var(--dur-hover) var(--ease-soft);
 }
 .zoom-badge:hover .zoom-caret,
 .zoom-badge.open .zoom-caret {
-  width: 11px;
-  margin-left: 3px;
   opacity: 0.75;
   transform: translateY(0);
 }

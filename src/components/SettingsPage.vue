@@ -35,6 +35,13 @@ import {
   BOOT_DURATION_MAX,
   BOOT_DURATION_MIN,
   BOOT_STYLE_CHOICES,
+  LIBRARY_BAR_LAYOUTS,
+  LIBRARY_COLUMNS_DEFAULT,
+  LIBRARY_COLUMNS_MAX,
+  LIBRARY_COLUMNS_MIN,
+  LIBRARY_THUMB_DEFAULT,
+  LIBRARY_THUMB_MAX,
+  LIBRARY_THUMB_MIN,
   PREVIEW_CUSTOM_MAX,
   PREVIEW_CUSTOM_MIN,
   PREVIEW_QUALITIES,
@@ -45,6 +52,7 @@ import {
   useSettingsStore,
   type BootStyle,
   type BootStyleChoice,
+  type LibraryBarLayout,
   type PreviewQuality,
   type ThemeDef,
   type ThemeMode,
@@ -183,10 +191,26 @@ const defaultZoomModel = computed({
   set: (v: number) => (settings.defaultZoom = Math.round(v)),
 })
 
-/** 放大平移安全区：像素，0 = 最多贴边；数值越大，放大后可平移范围越大 */
+/** 平移安全区：像素，0 = 最多贴边；数值越大照片可被推得越远（任何缩放下都生效） */
 const panMarginModel = computed({
   get: () => Math.round(settings.panMargin),
   set: (v: number) => (settings.panMargin = Math.round(v)),
+})
+
+const libraryBarModel = computed({
+  get: () => settings.libraryBar,
+  set: (v: string) => (settings.libraryBar = v as LibraryBarLayout),
+})
+
+/** 照片列表栏缩略图边长：底部与侧边两种形态共用 */
+const libraryThumbModel = computed({
+  get: () => settings.libraryThumbSize,
+  set: (v: number) => (settings.libraryThumbSize = Math.round(v)),
+})
+
+const libraryColumnsModel = computed({
+  get: () => settings.libraryColumns,
+  set: (v: number) => (settings.libraryColumns = Math.round(v)),
 })
 
 const hasCustomFont = computed(() => !!settings.fontFamily)
@@ -526,7 +550,7 @@ const oobeConfirm = ref(false)
         <h2>{{ t('预览') }}</h2>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('默认缩放') }}<SettingInfo :tip="t('首次进入项目或首次渲染时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放')" /></span>
+            <span class="label">{{ t('默认缩放') }}<SettingInfo :tip="t('首次进入项目时的缩放大小；100% 为适应窗口，之后浏览切图保持当前缩放。不受最小缩放限制')" /></span>
           </div>
           <AppSlider
             v-model="defaultZoomModel"
@@ -541,7 +565,7 @@ const oobeConfirm = ref(false)
         </div>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('最小缩放') }}<SettingInfo :tip="t('用滚轮或双指可以缩到的最小比例；双击复位回到适应窗口')" /></span>
+            <span class="label">{{ t('最小缩放') }}<SettingInfo :tip="t('滚轮或双指能缩到的最小比例；双击复位回到适应窗口')" /></span>
           </div>
           <AppSlider
             v-model="minZoomModel"
@@ -557,7 +581,7 @@ const oobeConfirm = ref(false)
         </div>
         <div class="row col">
           <div class="text">
-            <span class="label">{{ t('放大平移安全区') }}<SettingInfo :tip="t('放大后可平移查看的额外边距；数值越大，照片可被推得越远，0 为最多贴边')" /></span>
+            <span class="label">{{ t('平移安全区') }}<SettingInfo :tip="t('照片可被拖离原位的额外边距，放大或缩小时都生效；数值越大推得越远，0 为最多贴边')" /></span>
           </div>
           <AppSlider
             v-model="panMarginModel"
@@ -568,6 +592,37 @@ const oobeConfirm = ref(false)
             :format="(v) => `${v} px`"
             :default="12"
             @reset="settings.panMargin = 12"
+          />
+        </div>
+        <div class="row col">
+          <div class="text">
+            <span class="label">{{ t('照片列表栏') }}<SettingInfo :tip="t('底部是预览下方的单行横条；侧边是与操作面板同款的悬浮卡片，按住标题栏拖动可换边，拖到与操作面板同侧时两者自动互换')" /></span>
+          </div>
+          <AppSegment
+            v-model="libraryBarModel"
+            :options="LIBRARY_BAR_LAYOUTS.map((l) => ({ value: l.value, label: t(l.label) }))"
+          />
+          <AppSlider
+            v-model="libraryThumbModel"
+            :min="LIBRARY_THUMB_MIN"
+            :max="LIBRARY_THUMB_MAX"
+            :step="2"
+            :label="t('缩略图大小')"
+            :format="(v) => `${v} px`"
+            :default="LIBRARY_THUMB_DEFAULT"
+            @reset="settings.libraryThumbSize = LIBRARY_THUMB_DEFAULT"
+          />
+          <!-- 列数只对侧边形态有意义：底部始终是单行 -->
+          <AppSlider
+            v-if="settings.libraryBar === 'side'"
+            v-model="libraryColumnsModel"
+            :min="LIBRARY_COLUMNS_MIN"
+            :max="LIBRARY_COLUMNS_MAX"
+            :step="1"
+            :label="t('列数')"
+            :format="(v) => t('{0} 列', v)"
+            :default="LIBRARY_COLUMNS_DEFAULT"
+            @reset="settings.libraryColumns = LIBRARY_COLUMNS_DEFAULT"
           />
         </div>
         <div class="row col">

@@ -2,6 +2,8 @@
 const messages: Record<string, string> = {
   // 预览画布
   "缩放预设": "Zoom presets",
+  "缩小": "Zoom out",
+  "放大": "Zoom in",
   "适应窗口": "Fit to window",
   "渲染中": "Rendering",
   "点按画面中的中性灰或白色": "Tap a neutral gray or white area",

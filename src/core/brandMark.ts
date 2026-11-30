@@ -46,3 +46,62 @@ export function buildMarkPaths(): MarkPaths {
     bar: new Path2D(BAR),
   }
 }
+
+/**
+ * 各形状的周长（viewbox 单位），顺序与勾勒次序一致：两翼 → 光带 → 双三角。
+ * 勾勒动画靠 setLineDash 逐段「画出」轮廓，虚线长度必须不短于真实周长；
+ * Path2D 没有长度接口，这里按路径数据采样求和一次。
+ */
+export function markPathLengths(): number[] {
+  return [WING_LEFT, WING_RIGHT, BAR, TRI_LEFT, TRI_RIGHT].map(pathLength)
+}
+
+/** 路径数据只用了 M / L / C / Z（绝对坐标）：直线取两点距离，贝塞尔按 24 段折线近似 */
+function pathLength(d: string): number {
+  const tokens = d.match(/[MLCZ]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []
+  let i = 0
+  let cx = 0
+  let cy = 0
+  let sx = 0
+  let sy = 0
+  let len = 0
+  const num = (): number => Number(tokens[i++])
+  while (i < tokens.length) {
+    const cmd = (tokens[i++] as string).toUpperCase()
+    if (cmd === 'M') {
+      cx = sx = num()
+      cy = sy = num()
+    } else if (cmd === 'L') {
+      const x = num()
+      const y = num()
+      len += Math.hypot(x - cx, y - cy)
+      cx = x
+      cy = y
+    } else if (cmd === 'C') {
+      const x1 = num()
+      const y1 = num()
+      const x2 = num()
+      const y2 = num()
+      const x = num()
+      const y = num()
+      let px = cx
+      let py = cy
+      for (let s = 1; s <= 24; s++) {
+        const t = s / 24
+        const u = 1 - t
+        const bx = u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x
+        const by = u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y
+        len += Math.hypot(bx - px, by - py)
+        px = bx
+        py = by
+      }
+      cx = x
+      cy = y
+    } else if (cmd === 'Z') {
+      len += Math.hypot(sx - cx, sy - cy)
+      cx = sx
+      cy = sy
+    }
+  }
+  return len
+}

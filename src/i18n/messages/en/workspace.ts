@@ -2,6 +2,8 @@
 const messages: Record<string, string> = {
   "工作目录": "Work directories",
   "工作项目": "Work projects",
+  "收起照片列表": "Collapse photo list",
+  "展开照片列表": "Expand photo list",
   "已选 {0}": "{0} selected",
   "复制": "Copy",
   "移动": "Move",

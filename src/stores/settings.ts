@@ -72,9 +72,34 @@ export type WorkspaceBgEffect = 'ripple' | 'photos' | 'mark'
 
 export const WORKSPACE_BG_EFFECTS: { value: WorkspaceBgEffect; label: string; hint: string }[] = [
   { value: 'ripple', label: '波纹', hint: '指针划过泛起涟漪，静置时自己泛起' },
-  { value: 'photos', label: '照片墙', hint: '项目封面排成斜行缓慢流动' },
-  { value: 'mark', label: '标志', hint: '品牌图形循环浮现与甩出' },
+  { value: 'photos', label: '照片墙', hint: '工作项目里的照片排成斜行缓慢流动' },
+  { value: 'mark', label: '标志', hint: '品牌图形在随机位置勾勒浮现再淡出' },
 ]
+
+/** canvas 动效帧率上限（fps）：三种动效共用，越高越顺滑也越费电 */
+export const BG_FPS_MIN = 10
+export const BG_FPS_MAX = 60
+export const BG_FPS_DEFAULT = 30
+
+/* ---------- 照片列表栏 ---------- */
+
+/** 照片列表栏形态：bottom 底部横条 / side 侧边悬浮卡片（二者只能选其一） */
+export type LibraryBarLayout = 'bottom' | 'side'
+
+export const LIBRARY_BAR_LAYOUTS: { value: LibraryBarLayout; label: string; hint: string }[] = [
+  { value: 'bottom', label: '底部', hint: '横排在预览下方，单行横向滚动' },
+  { value: 'side', label: '侧边', hint: '悬浮卡片贴在工作区一侧，网格纵向滚动' },
+]
+
+/** 缩略图边长（px）：底部与侧边两种形态共用 */
+export const LIBRARY_THUMB_MIN = 44
+export const LIBRARY_THUMB_MAX = 140
+export const LIBRARY_THUMB_DEFAULT = 60
+
+/** 侧边形态的列数：决定悬浮卡片的宽度 */
+export const LIBRARY_COLUMNS_MIN = 1
+export const LIBRARY_COLUMNS_MAX = 6
+export const LIBRARY_COLUMNS_DEFAULT = 2
 
 /** 背景色板：取自各主题的页面底色与中性色，与主题切换不冲突 */
 export const BG_COLOR_PRESETS: string[] = [
@@ -277,15 +302,24 @@ interface AppSettings {
   minZoom: number
   /**
    * 默认缩放：首次进入项目或首次渲染时的缩放大小，100 = 适应窗口（与缩放
-   * 档位同一语义），30–300。只在打开项目后的第一张 / 重新进入照片时生效，
-   * 浏览切图保持当前缩放。
+   * 档位同一语义），30–300。只决定打开项目时停在哪一档，浏览切图保持当前
+   * 缩放；不参与最小缩放的计算，也不被最小缩放钳制（之后一旦缩放才受下限约束）。
    */
   defaultZoom: number
   /**
-   * 放大平移安全区（像素）：放大后可平移查看的额外边距。
+   * 平移安全区（像素）：任何缩放下都可平移的额外边距。
    * 0 = 最多平移到贴边；数值越大，照片可以被推得越远（可越过视口边缘）。
    */
   panMargin: number
+  /**
+   * 照片列表栏形态：bottom 底部横条 / side 侧边悬浮卡片。
+   * 窄屏（≤900px）没有侧边空间，一律按底部渲染。
+   */
+  libraryBar: LibraryBarLayout
+  /** 照片列表栏缩略图边长（px），底部与侧边共用 */
+  libraryThumbSize: number
+  /** 侧边照片列表栏的列数（仅 libraryBar = side 时生效） */
+  libraryColumns: number
   /** 工作目录 / 工作项目是否显示占用体积（关闭后不扫描磁盘） */
   showFileSizes: boolean
   /** 工作项目卡片样式：thumbnail 缩略图卡片 / plain 纯净卡片（旧版） */
@@ -311,6 +345,8 @@ interface AppSettings {
   /** canvas 动效款式与不透明度（bgPreset = canvas） */
   bgCanvasEffect: WorkspaceBgEffect
   bgCanvasOpacity: number
+  /** canvas 动效帧率上限（fps）：三种动效共用 */
+  bgCanvasFps: number
   /** 预览渲染质量：预设档位或 custom（配合 previewQualityValue 无极调整） */
   previewQuality: PreviewQuality
   /** 自定义预览精度：精修长边像素（仅 previewQuality = 'custom' 时生效） */
@@ -354,6 +390,10 @@ const DEFAULTS: AppSettings = {
   bgGradientAngle: 135,
   bgCanvasEffect: 'ripple',
   bgCanvasOpacity: 45,
+  bgCanvasFps: BG_FPS_DEFAULT,
+  libraryBar: 'bottom',
+  libraryThumbSize: LIBRARY_THUMB_DEFAULT,
+  libraryColumns: LIBRARY_COLUMNS_DEFAULT,
   previewQuality: 'high',
   previewQualityValue: 1200,
   wmSnap: true,
@@ -372,8 +412,23 @@ function load(): AppSettings {
   // 默认缩放夹回档位
   const dz = Number(data.defaultZoom)
   data.defaultZoom = Number.isFinite(dz) ? Math.min(300, Math.max(30, Math.round(dz / 5) * 5)) : 100
+  // 最小缩放夹回 30%–100%，按 5% 取整；非法值回到适应窗口
+  const mz = Number(data.minZoom)
+  data.minZoom = Number.isFinite(mz) ? Math.min(1, Math.max(0.3, Math.round(mz * 20) / 20)) : 1
   const pm = Number(data.panMargin)
   data.panMargin = Number.isFinite(pm) ? Math.min(200, Math.max(0, Math.round(pm))) : 12
+  // 照片列表栏：未知形态回落到底部，缩略图与列数夹回范围并取整
+  if (!LIBRARY_BAR_LAYOUTS.some((l) => l.value === data.libraryBar)) {
+    data.libraryBar = DEFAULTS.libraryBar
+  }
+  data.libraryThumbSize = Math.min(
+    LIBRARY_THUMB_MAX,
+    Math.max(LIBRARY_THUMB_MIN, Math.round(Number(data.libraryThumbSize) || LIBRARY_THUMB_DEFAULT)),
+  )
+  data.libraryColumns = Math.min(
+    LIBRARY_COLUMNS_MAX,
+    Math.max(LIBRARY_COLUMNS_MIN, Math.round(Number(data.libraryColumns) || LIBRARY_COLUMNS_DEFAULT)),
+  )
   // 工作项目卡片：未知样式回落到缩略图卡片，数值夹回范围并取整
   if (!PROJECT_CARD_STYLES.some((s) => s.value === data.projectCardStyle)) {
     data.projectCardStyle = DEFAULTS.projectCardStyle
@@ -421,6 +476,7 @@ function load(): AppSettings {
   data.bgGradientTo = hex(data.bgGradientTo, DEFAULTS.bgGradientTo)
   data.bgGradientAngle = ((intIn(data.bgGradientAngle, 0, 359, DEFAULTS.bgGradientAngle)) % 360 + 360) % 360
   data.bgCanvasOpacity = intIn(data.bgCanvasOpacity, 0, 100, DEFAULTS.bgCanvasOpacity)
+  data.bgCanvasFps = intIn(data.bgCanvasFps, BG_FPS_MIN, BG_FPS_MAX, DEFAULTS.bgCanvasFps)
   data.showFileSizes = data.showFileSizes !== false
   // 旧版本 / 手改存档的容错：款式必须存在，时长夹回档位并取整到 100ms
   if (!BOOT_STYLE_CHOICES.some((s) => s.value === data.bootStyle)) data.bootStyle = DEFAULTS.bootStyle
@@ -483,6 +539,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const bgGradientAngle = ref(initial.bgGradientAngle)
   const bgCanvasEffect = ref<WorkspaceBgEffect>(initial.bgCanvasEffect)
   const bgCanvasOpacity = ref(initial.bgCanvasOpacity)
+  const bgCanvasFps = ref(initial.bgCanvasFps)
+  const libraryBar = ref<LibraryBarLayout>(initial.libraryBar)
+  const libraryThumbSize = ref(initial.libraryThumbSize)
+  const libraryColumns = ref(initial.libraryColumns)
   const previewQuality = ref<PreviewQuality>(initial.previewQuality)
   const previewQualityValue = ref(initial.previewQualityValue)
   const wmSnap = ref(initial.wmSnap)
@@ -525,6 +585,10 @@ export const useSettingsStore = defineStore('settings', () => {
     bgGradientAngle: bgGradientAngle.value,
     bgCanvasEffect: bgCanvasEffect.value,
     bgCanvasOpacity: bgCanvasOpacity.value,
+    bgCanvasFps: bgCanvasFps.value,
+    libraryBar: libraryBar.value,
+    libraryThumbSize: libraryThumbSize.value,
+    libraryColumns: libraryColumns.value,
     previewQuality: previewQuality.value,
     previewQualityValue: previewQualityValue.value,
     wmSnap: wmSnap.value,
@@ -630,6 +694,10 @@ export const useSettingsStore = defineStore('settings', () => {
     bgGradientAngle,
     bgCanvasEffect,
     bgCanvasOpacity,
+    bgCanvasFps,
+    libraryBar,
+    libraryThumbSize,
+    libraryColumns,
     previewQuality,
     previewQualityValue,
     wmSnap,

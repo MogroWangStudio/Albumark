@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue'
 import {
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crop,
   Droplets,
@@ -27,13 +29,43 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import RelinkDialog from '@/components/RelinkDialog.vue'
 
+/**
+ * 照片列表栏。同一个组件两种形态（只能在设置里二选一）：
+ * - bottom：预览下方的单行横条，横向滚动；
+ * - side：与操作面板同款的悬浮卡片，贴在工作区一侧，网格纵向滚动，
+ *   标题栏可按住拖动换边（指针事件交给 App.vue 的吸附手势处理）。
+ */
+const props = withDefaults(
+  defineProps<{
+    layout?: 'bottom' | 'side'
+    /** 侧边形态：贴在哪一侧（决定收起时滑出的方向与箭头朝向） */
+    side?: 'left' | 'right'
+    /** 侧边形态：是否展开 */
+    open?: boolean
+    /** 侧边形态：标题栏正被按住拖动 */
+    dragging?: boolean
+    /** 侧边形态的列数 */
+    columns?: number
+    /** 缩略图边长（px），两种形态共用 */
+    thumbSize?: number
+  }>(),
+  { layout: 'bottom', side: 'left', open: true, dragging: false, columns: 2, thumbSize: 60 },
+)
+
+const emit = defineEmits<{
+  photoCtx: [e: MouseEvent, id: string]
+  'update:open': [open: boolean]
+  /** 标题栏的指针事件原样上交：拖动换边由 App.vue 统一处理 */
+  headDown: [e: PointerEvent]
+  headMove: [e: PointerEvent]
+  headUp: [e: PointerEvent]
+}>()
+
 const images = useImagesStore()
 const ws = useWorkspaceStore()
 const adjust = useAdjustStore()
 const wm = useWatermarkStore()
 const { t } = useI18n()
-
-const emit = defineEmits<{ photoCtx: [e: MouseEvent, id: string] }>()
 
 /* 几何签名：裁剪 / 翻转 / 旋转 / 边框 / 背景水印变化后防抖重建缩略图，让图库与输出构图一致 */
 const geoSig = computed(() =>
@@ -272,7 +304,34 @@ const marqueeStyle = computed(() => {
 </script>
 
 <template>
-  <div class="strip material">
+  <div
+    class="strip"
+    :class="[
+      props.layout === 'side' ? `side toward-${props.side}` : 'bottom material',
+      { closed: props.layout === 'side' && !props.open },
+    ]"
+    :style="{ '--thumb': `${props.thumbSize}px`, '--cols': props.columns }"
+  >
+    <!-- 卡片本体：侧边形态的外框与收起动画都落在这一层，根节点只承担定位与拖动位移 -->
+    <div class="card">
+    <!-- 侧边形态的标题栏：按住拖动换边，箭头收起 -->
+    <header
+      v-if="props.layout === 'side'"
+      class="side-head"
+      :class="{ dragging: props.dragging }"
+      @pointerdown="emit('headDown', $event)"
+      @pointermove="emit('headMove', $event)"
+      @pointerup="emit('headUp', $event)"
+      @pointercancel="emit('headUp', $event)"
+    >
+      <span class="side-title">{{ t('照片') }}</span>
+      <span class="side-count">{{ images.count }}</span>
+      <span class="flex" />
+      <button class="collapse" :title="t('收起照片列表')" @click="emit('update:open', false)">
+        <ChevronRight v-if="props.side === 'right'" :size="14" />
+        <ChevronLeft v-else :size="14" />
+      </button>
+    </header>
     <div
       ref="thumbsEl"
       class="thumbs"
@@ -337,7 +396,8 @@ const marqueeStyle = computed(() => {
         <span class="sep">·</span>
         <span>{{ t('已选 {0} 张', images.selectedIds.size) }}</span>
       </template>
-      <template v-else-if="infoLine">
+      <!-- 侧边栏太窄，长信息一行放不下：只留张数与已选 -->
+      <template v-else-if="infoLine && props.layout === 'bottom'">
         <span class="sep">·</span>
         <span class="info" :title="infoLine">{{ infoLine }}</span>
       </template>
@@ -363,6 +423,7 @@ const marqueeStyle = computed(() => {
         <CheckSquare :size="12" />{{ images.multiSelect ? t('完成') : t('选择') }}
       </button>
     </div>
+    </div>
     <!-- 框选矩形挂到 body：.strip 的 backdrop-filter 会劫持 fixed 定位的包含块 -->
     <Teleport to="body">
       <div v-if="marquee" class="marquee" :style="marqueeStyle" aria-hidden="true" />
@@ -387,26 +448,108 @@ const marqueeStyle = computed(() => {
 </template>
 
 <style scoped>
-.strip {
+/* 底部形态：预览下方的一条，半透明材质、内容从其下方滚过 */
+.strip.bottom {
   flex: none;
   border-top: 1px solid var(--line);
   padding: 8px calc(12px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(12px + var(--safe-left));
 }
-.thumbs {
+/* 侧边形态：根节点只承担定位与拖动位移（位移由 App 的内联样式给出），
+   卡片外观与收起动画都落在内层 .card——两者都用 transform，必须分层 */
+.strip.side .card {
+  height: 100%;
   display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+  transition: transform 360ms var(--ease-soft), opacity 360ms var(--ease-soft);
+}
+/* 收起：朝吸附缘滑出（与展开同一路径可逆） */
+.strip.side.closed .card {
+  opacity: 0.35;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 260ms var(--ease),
+    opacity 260ms var(--ease),
+    visibility 0s 260ms;
+}
+.strip.side.toward-left.closed .card {
+  transform: translateX(calc(-100% - 16px));
+}
+.strip.side.toward-right.closed .card {
+  transform: translateX(calc(100% + 16px));
+}
+.side-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+  touch-action: none;
+}
+.side-head.dragging {
+  cursor: grabbing;
+}
+.side-title {
+  font-size: calc(12.5px * var(--ui-zoom, 1));
+  font-weight: 600;
+}
+.side-count {
+  font-size: calc(11px * var(--ui-zoom, 1));
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.collapse {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--text-3);
+  transition: background var(--dur-hover) var(--ease-soft), color var(--dur-hover) var(--ease-soft);
+}
+.collapse:hover {
+  background: var(--active);
+  color: var(--text);
+}
+.thumbs {
   gap: 8px;
+  align-items: flex-start;
+}
+.strip.bottom .thumbs {
+  display: flex;
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 4px;
   /* 固定高度：横向滚动条出现 / 消失不再改变照片条高度。
      否则照片数量变化会把上方预览整体顶动一截（切页时尤其明显） */
-  height: 76px;
-  align-items: flex-start;
+  height: calc(var(--thumb) + 16px);
+}
+/* 侧边形态：固定列数的网格，纵向滚动；滚动条槽位常驻，列不会被挤动 */
+.strip.side .thumbs {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--thumb));
+  grid-auto-rows: var(--thumb);
+  align-content: start;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px;
+  scrollbar-gutter: stable;
 }
 .thumb {
   position: relative;
-  width: 60px;
-  height: 60px;
+  width: var(--thumb, 60px);
+  height: var(--thumb, 60px);
   flex: none;
   border-radius: 8px;
   overflow: hidden;
@@ -533,6 +676,14 @@ const marqueeStyle = computed(() => {
   font-size: calc(12px * var(--ui-zoom, 1));
   color: var(--text-3);
   min-width: 0;
+}
+/* 侧边形态：工具按钮放不下一行就换行，首行留给张数 */
+.strip.side .foot {
+  flex: none;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
 }
 .count {
   flex: none;

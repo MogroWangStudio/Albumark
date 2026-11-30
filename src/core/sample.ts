@@ -239,9 +239,24 @@ async function assetBitmaps(list: SerializedAsset[]): Promise<AssetMap> {
 
 /** 模板缩略图的样张位图：模块内惰性生成一份供各处复用 */
 let thumbSampleBmp: ImageBitmap | null = null
+/** 首次解码进行中的 Promise：并发调用共用同一次解码，不各自产出一份位图 */
+let thumbSampleLoading: Promise<ImageBitmap> | null = null
 async function ensureThumbSample(): Promise<ImageBitmap> {
-  if (!thumbSampleBmp) thumbSampleBmp = await loadSampleBitmap(SAMPLE_VARIANTS.landscape)
-  return thumbSampleBmp
+  if (thumbSampleBmp) return thumbSampleBmp
+  if (!thumbSampleLoading) {
+    thumbSampleLoading = loadSampleBitmap(SAMPLE_VARIANTS.landscape).then(
+      (bmp) => {
+        thumbSampleBmp = bmp
+        thumbSampleLoading = null
+        return bmp
+      },
+      (err: unknown) => {
+        thumbSampleLoading = null
+        throw err
+      },
+    )
+  }
+  return thumbSampleLoading
 }
 
 /** 模板缩略图：在画布上按样张构图渲染一组水印图层（令牌替换为样例值，含边框层） */
@@ -252,48 +267,56 @@ export async function renderTemplateThumb(
 ): Promise<void> {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const rect = canvas.getBoundingClientRect()
-  if (!rect.width || !rect.height) return
-  const cw = Math.max(1, Math.round(rect.width * dpr))
-  const ch = Math.max(1, Math.round(rect.height * dpr))
-  if (canvas.width !== cw) canvas.width = cw
-  if (canvas.height !== ch) canvas.height = ch
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.clearRect(0, 0, cw, ch)
-  const resolved = layers.map((l) =>
-    l.type === 'text' ? { ...l, content: resolveTokens(l.content, SAMPLE_EXIF, '样张') } : l,
-  )
-  // 先算含边框 / 背景外扩的最终画布尺寸，再按容器适应。
-  // 基准尺寸以样张位图自身为准：素材换了尺寸也不会错位
+  // 异步资源全部备齐之后才开始碰 ctx：量尺寸 → 设变换 → 绘制必须一气呵成。
+  // 中间只要有一次 await，同一个画布上的并发调用就会在彼此的 translate/scale
+  // 之上再叠一层（进文件夹后第一张模板缩略图被画小一圈的根因）
   const sample = await ensureThumbSample()
-  const baseW = sample.width
-  const baseH = sample.height
-  let extL = 0
-  let extT = 0
-  let extR = 0
-  let extB = 0
-  for (const l of resolved) {
-    if (l.type === 'border' && l.visible) {
-      extL += l.left
-      extT += l.top
-      extR += l.right
-      extB += l.bottom
-    }
-  }
-  let frameW = baseW + extL + extR
-  let frameH = baseH + extT + extB
-  // 背景水印决定画布尺寸（照片浮于背景之上，与导出同一布局）
-  const bg = resolved.find((l): l is BackgroundLayer => l.type === 'background' && l.visible)
-  if (bg) {
-    const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH), 1)
-    frameW = layout.frameW
-    frameH = layout.frameH
-  }
-  const fit = Math.min(cw / frameW, ch / frameH)
-  ctx.translate((cw - frameW * fit) / 2, (ch - frameH * fit) / 2)
-  ctx.scale(fit, fit)
   const bmps = await assetBitmaps(assets)
-  paintComposed(ctx, sample, baseW, baseH, resolved, bmps)
-  for (const b of bmps.values()) b.close()
+  try {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const cw = Math.max(1, Math.round(rect.width * dpr))
+    const ch = Math.max(1, Math.round(rect.height * dpr))
+    if (canvas.width !== cw) canvas.width = cw
+    if (canvas.height !== ch) canvas.height = ch
+    const resolved = layers.map((l) =>
+      l.type === 'text' ? { ...l, content: resolveTokens(l.content, SAMPLE_EXIF, '样张') } : l,
+    )
+    // 先算含边框 / 背景外扩的最终画布尺寸，再按容器适应。
+    // 基准尺寸以样张位图自身为准：素材换了尺寸也不会错位
+    const baseW = sample.width
+    const baseH = sample.height
+    let extL = 0
+    let extT = 0
+    let extR = 0
+    let extB = 0
+    for (const l of resolved) {
+      if (l.type === 'border' && l.visible) {
+        extL += l.left
+        extT += l.top
+        extR += l.right
+        extB += l.bottom
+      }
+    }
+    let frameW = baseW + extL + extR
+    let frameH = baseH + extT + extB
+    // 背景水印决定画布尺寸（照片浮于背景之上，与导出同一布局）
+    const bg = resolved.find((l): l is BackgroundLayer => l.type === 'background' && l.visible)
+    if (bg) {
+      const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH), 1)
+      frameW = layout.frameW
+      frameH = layout.frameH
+    }
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, cw, ch)
+    const fit = Math.min(cw / frameW, ch / frameH)
+    ctx.translate((cw - frameW * fit) / 2, (ch - frameH * fit) / 2)
+    ctx.scale(fit, fit)
+    paintComposed(ctx, sample, baseW, baseH, resolved, bmps)
+    ctx.restore()
+  } finally {
+    for (const b of bmps.values()) b.close()
+  }
 }

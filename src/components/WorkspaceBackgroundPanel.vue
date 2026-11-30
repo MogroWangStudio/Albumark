@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 工作区背景：预设（跟随主题 / 纯色 / 渐变 / 动效）+ 颜色与角度 + 动效款式与不透明度。
+ * 工作区背景：预设（跟随主题 / 纯色 / 渐变 / 动效）+ 颜色与角度 + 动效款式、不透明度与帧率。
  * 改动即时生效——工作目录与工作项目页的背景直接读同一组设置。
  */
 import { computed } from 'vue'
@@ -8,6 +8,9 @@ import AppSegment from '@/components/ui/AppSegment.vue'
 import AppSlider from '@/components/ui/AppSlider.vue'
 import { useI18n } from '@/i18n'
 import {
+  BG_FPS_DEFAULT,
+  BG_FPS_MAX,
+  BG_FPS_MIN,
   BG_COLOR_PRESETS,
   WORKSPACE_BG_EFFECTS,
   WORKSPACE_BG_PRESETS,
@@ -34,6 +37,11 @@ const angleModel = computed({
 const opacityModel = computed({
   get: () => settings.bgCanvasOpacity,
   set: (v: number) => (settings.bgCanvasOpacity = Math.round(v)),
+})
+/** 帧率按 5 的倍数取整：滑杆拖动中不会出现 31、37 这类读数 */
+const fpsModel = computed({
+  get: () => settings.bgCanvasFps,
+  set: (v: number) => (settings.bgCanvasFps = Math.round(v / 5) * 5),
 })
 
 /** 色板的当前值：纯色与渐变两处各取自己的字段 */
@@ -150,8 +158,18 @@ function gradientSlot(c: string): boolean {
         :default="45"
         @reset="settings.bgCanvasOpacity = 45"
       />
+      <AppSlider
+        v-model="fpsModel"
+        :min="BG_FPS_MIN"
+        :max="BG_FPS_MAX"
+        :step="5"
+        :label="t('帧率')"
+        :format="(v) => `${v} fps`"
+        :default="BG_FPS_DEFAULT"
+        @reset="settings.bgCanvasFps = BG_FPS_DEFAULT"
+      />
       <p class="hint">
-        {{ t('页面隐藏、离开工作区或系统要求减少动态效果时，动效会自动暂停。') }}
+        {{ t('帧率越高动效越顺滑，也越费电；页面隐藏、离开工作区或系统要求减少动态效果时，动效会自动暂停。') }}
       </p>
     </template>
   </div>

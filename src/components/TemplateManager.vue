@@ -40,7 +40,8 @@ const emit = defineEmits<{ edit: [id: string]; create: [] }>()
 const templates = useTemplatesStore()
 const { t } = useI18n()
 
-/* ---------- 文件夹导航：根目录 ⇄ 某个文件夹 ---------- */
+/* ---------- 文件夹导航：根目录 ⇄ 某个文件夹 ----------
+   这里只改状态，不直接触发缩略图重绘：目录变化统一由下方的 watch 驱动 renderAll */
 
 /** 当前所在文件夹；null = 根目录 */
 const folderId = ref<string | null>(null)
@@ -53,13 +54,11 @@ const showFolders = computed(() => folderId.value === null)
 function openFolder(f: TemplateFolder): void {
   folderId.value = f.id
   exitSelect()
-  void renderAll()
 }
 
 function backToRoot(): void {
   folderId.value = null
   exitSelect()
-  void renderAll()
 }
 
 /* ---------- 多选：点选 + 框选 ---------- */
@@ -136,12 +135,17 @@ async function renderAll(): Promise<void> {
   // 等 DOM 更新完成即可：getBoundingClientRect 会强制同步布局，不依赖 rAF
   // （后台窗口/无焦点标签页的 rAF 会被浏览器暂停，await 它可能永远挂起）
   await nextTick()
+  // 唯一的触发源是下方 watch：进入文件夹、返回根目录、新建 / 删除文件夹都
+  // 只改 folderId 或列表，由 watch 走这里一次。此前各处还显式调了一遍，
+  // 两条调用链并发画同一张画布——排第一的模板被画小一圈
   for (const tpl of visible.value) {
+    // 每张之前先确认没被更新的调用取代（等待 DOM 期间可能已经换了目录）
+    if (seq !== renderSeq) return
     const canvas = thumbEls.get(tpl.id)
     if (!canvas) continue
     await renderTemplateThumb(canvas, tpl.layers, tpl.assets)
-    if (seq !== renderSeq) return
   }
+  if (seq !== renderSeq) return
   computeSizes()
 }
 
@@ -246,7 +250,6 @@ function confirmFolderDialog(): void {
     const id = templates.createFolder(name)
     folderDialog.value = null
     folderId.value = id
-    void renderAll()
     return
   }
   const target = folderRenameTarget.value
@@ -262,7 +265,6 @@ function confirmRemoveFolder(): void {
   if (folderId.value === f.id) folderId.value = null
   templates.removeFolder(f.id)
   toast(t('已删除文件夹「{0}」，其中的模板回到根目录', f.name), 'success')
-  void renderAll()
 }
 
 /** 批量归类到某个文件夹（或移回根目录） */
