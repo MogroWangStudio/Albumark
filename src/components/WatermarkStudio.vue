@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, Check, Download, ImagePlus, Plus, RotateCcw, Save } from 'lucide-vue-next'
+import { ArrowLeft, Check, Download, ImagePlus, Pencil, Plus, RotateCcw, Save } from 'lucide-vue-next'
 import LayerEditor from '@/components/LayerEditor.vue'
+import TemplateInfoDialog from '@/components/TemplateInfoDialog.vue'
 import TemplateManager from '@/components/TemplateManager.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import { type AssetMap } from '@/core/draw'
@@ -40,6 +41,11 @@ const editingBuiltin = computed(
 const editingName = computed(() =>
   editingId.value ? (templates.get(editingId.value)?.name ?? t('未命名模板')) : t('新建模板'),
 )
+/** 当前编辑中的自建模板（内置模板只读，信息编辑入口不出现） */
+const editingTpl = computed(() =>
+  editingId.value ? (templates.get(editingId.value) ?? null) : null,
+)
+const infoOpen = ref(false)
 
 /** 打开一个模板进入编辑（加载其图层与素材） */
 function openEdit(id: string): void {
@@ -1223,6 +1229,9 @@ watch(mode, async (m) => {
         <span v-if="editingBuiltin" class="badge">{{ t('内置 · 保存将另存为副本') }}</span>
         <span class="flex" />
         <AppButton size="sm" @click="saveEdit"><Save :size="13" />{{ editingBuiltin ? t('另存为副本') : t('保存') }}</AppButton>
+        <AppButton v-if="!editingBuiltin && editingId" size="sm" variant="ghost" @click="infoOpen = true">
+          <Pencil :size="13" />{{ t('编辑信息') }}
+        </AppButton>
         <AppButton size="sm" variant="ghost" @click="exportEditing">
           <Download :size="13" />{{ t('导出模板') }}
         </AppButton>
@@ -1322,6 +1331,8 @@ watch(mode, async (m) => {
         <LayerEditor :img-w="wmSpace.w" :img-h="wmSpace.h" :exif="SAMPLE_EXIF" base-name="样张" :show-templates="false" />
       </aside>
     </div>
+
+    <TemplateInfoDialog :open="infoOpen" :template="editingTpl" @close="infoOpen = false" />
   </div>
 </template>
 

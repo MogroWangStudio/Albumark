@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta16**（2026-11-30）。
+**2.0.0-beta17**（2026-11-30）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -19,9 +19,9 @@
 | 路径 | 职责 |
 | --- | --- |
 | `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
-| `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文）、`messages/{en,ja,ko}/<域>.ts`（按域拆分的三语词条） |
+| `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / `isLocale` 白名单 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文，8 语字典）、`messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts`（按域拆分的词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量/照片墙抽样 `wallPhotos`）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
-| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
+| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
@@ -55,7 +55,11 @@
    （内置模板也能归类，只记归属），**多选 / 框选后可批量移到文件夹或删除**
    （内置不可删，框选在整片模板库里都能起框，选中卡片带置顶描边）；
    **自建模板可编辑署名 / 说明并替换卡片封面**（封面压成长边 480px 的 JPEG，
-   可恢复自动生成；三项随模板保存与 zip 导出导入一起走，内置模板只读）；
+   可恢复自动生成；三项随模板保存与 zip 导出导入一起走，内置模板只读），
+   入口有两处——模板库卡片菜单与**工作室编辑页头「编辑信息」**，共用
+   `TemplateInfoDialog.vue`；**水印面板「应用模板」弹窗顶部带文件夹筛选条**
+   （全部 / 未分类 / 各文件夹，附数量；模板库无文件夹时整条隐藏）；
+   图层顺序**只用手柄拖拽调整**（行内不再有上移 / 下移箭头）；
    选中水印显示**四角缩放 / 顶部旋转手柄**
 4. **快速辑录 + 预览画布**：Worker 分层渲染、切图保持缩放、方向键切图、
    自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`，选中水印时顶部
@@ -72,8 +76,9 @@
 5. **操作面板与导出**：水印/调节/裁剪/导出四页签；导出范围自选（全部
    选择/取消全选/框选弹窗 `ExportPickDialog.vue`——拖框相交 + Shift 连续
    选段）、预计大小实算、JPG 保留 EXIF
-6. **设置与通用**：**语言**（侧边栏第一位；简体中文 / English / 日本語 /
-   한국어，首次按系统语言）· 九款主题（含跟随系统，**当前主题的色卡以强调色
+6. **设置与通用**：**语言**（侧边栏第一位；简体中文 / 繁體中文 / English /
+   Français / Deutsch / Español / 日本語 / 한국어 八种，首次按系统语言，
+   繁体地区优先繁體中文）· 九款主题（含跟随系统，**当前主题的色卡以强调色
    描边高亮**）· 启动动画 · 显示字体 ·
    **默认缩放**（首次打开项目时的显示大小，100% = 适应窗口；只决定初次停在
    哪一档，不参与最小缩放、也不被其钳制）·
@@ -105,7 +110,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta16 = versionCode 31，每版 +1）。
+  （versionName + versionCode；2.0.0-beta17 = versionCode 32，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -163,7 +168,10 @@
   `selectOnly / toggleSelect / selectMany / clearSelection`；批量动作
   `updateMany / removeMany / duplicateMany / moveManyToEdge` 都作用于传入的
   id 列表。**整组拖动的成员起点用 `groupStarts()` 收集**，且必须跳过
-  `anchorMode === 'layer'` 且父级也在组内的子图层（否则父子各动一次＝位移翻倍）
+  `anchorMode === 'layer'` 且父级也在组内的子图层（否则父子各动一次＝位移翻倍）。
+  **图层顺序只留拖拽手柄**：行内不再有上移 / 下移箭头按钮（`wm.move` 仍保留给
+  程序调用），排序统一走 `wm.moveTo(from, to)`；图层行右侧只剩重命名 / 复制 /
+  显隐 / 删除四个图标
 - **画布手势（预览与工作室同构）**：左键在空白处 = **框选**（4px 阈值，越过阈值
   才成框；未成框松手视为空白点击 → 清空选中），左键命中**已在选中集合里的层**
   = 整组拖动、命中未选中的层 = 单选并拖动；**平移 = 中键 / 空格 + 左键 /
@@ -192,17 +200,26 @@
   批量删除只处理非内置模板，全为内置时删除按钮禁用。
   **模板元信息（署名 / 说明 / 封面）走 `templates.setInfo(id, {...})`**：
   名称与元信息一次写回、空串不落盘（`undefined`），封面传 `null` 即恢复自动生成；
-  写前过 `overLimit`，超限返回 false 由调用方提示。卡片有 `thumbnail` 时用
-  `<img>` 取代 `<canvas>`，`renderAll` 只画没有封面的卡片
+  写前过 `overLimit`，超限返回 false 由调用方提示。编辑表单只有一份——
+  **`TemplateInfoDialog.vue`**，模板库卡片菜单与工作室编辑页头都复用它，
+  不要再各写一份。卡片有 `thumbnail` 时用 `<img>` 取代 `<canvas>`，
+  `renderAll` 只画没有封面的卡片。
+  **水印面板的「应用模板」弹窗**（`LayerEditor.vue`）顶部按
+  `templates.folders` 渲染筛选条（全部 / 未分类 / 各文件夹 + 数量），
+  只为可见模板建 canvas；切筛选后 watch 重新渲染，渲染仍走
+  `renderTemplateThumb` 的串行约束
 - **界面国际化**：文案以中文原文为键，缺翻译自动回落，绝不出现裸键名。
   组件里 `import { useI18n } from '@/i18n'; const { t } = useI18n()`，模板
   `{{ t('中文') }}`；store/core 用 `import { t } from '@/i18n'`。带变量写成
-  `t('…{0}…', x)` 并把同样的键补进 `messages/{en,ja,ko}/<域>.ts`。新增文案
-  必须先接线再补三语；语言偏好存 `settings.locale`，实际值是
-  `src/i18n/locale.ts` 的共享 `currentLocale` ref（settings 写入、i18n/core 只读，
-  避免 settings → platform → i18n → settings 的循环依赖），`applyLocale` 同步
-  `<html lang>`。主题 / 启动款式 / 画质 / 更新通道等常量里的 label 保持
-  中文，渲染处再 `t(label)`
+  `t('…{0}…', x)` 并把同样的键补进 **8 套** `messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts`
+  （目录结构、键序与 `en` 完全一致；键本身不翻译，只翻译值）。新增文案
+  必须先接线再补全部语种；语言偏好存 `settings.locale`，读档用
+  `src/i18n/types.ts` 的 **`isLocale()`** 校验（新增语言只改注册表，不要再手写
+  白名单数组），实际值是 `src/i18n/locale.ts` 的共享 `currentLocale` ref
+  （settings 写入、i18n/core 只读，避免 settings → platform → i18n → settings
+  的循环依赖），`applyLocale` 同步 `<html lang>`。`detectLocale` 按系统语言
+  首匹配，`zh-TW/HK/MO` 进繁體中文、其余 `zh` 进简体。主题 / 启动款式 /
+  画质 / 更新通道等常量里的 label 保持中文，渲染处再 `t(label)`
 - **两级页过渡的实现要点**（`WorkspacePage.vue` 的 `wsp-push`/`wsp-pop`）：
   离场页 absolute 化依赖 `.card.grow.subpage.wsp-*-leave-active` 的
   高优先级选择器——卡片自身的 `relative` 优先级更高，勿删（框选覆盖层已改挂
@@ -302,14 +319,16 @@
   抽样：每个项目各一张，不足 `WALL_MIN = 8` 时从各项目其余照片轮流补，
   上限 `WALL_MAX = 24`；按「项目 id + 照片数」签名缓存，一次运行内不重抽。
   结果写 `workspace.wallPhotos`（对象 URL），`WorkspaceBackground` 监听它并
-  `photosFx.setPhotos()`；条带重建是「标记过期 → 下一帧后台重建」，等待解码
-  期间到达的新照片不会被旧结果覆盖（首启只显示一张的根因）。**纯净卡片样式下
-  也要走 refreshWall**（`refreshStats` 里 `wantThumb` 只管首图缩略图）。
+  `photosFx.setPhotos()`；条带重建是「标记过期 → 下一帧后台重建」。**抽片必须
+  整批发布**：缩略图全部生成完才 `setWallPhotos(urls)` 一次，禁止逐张 `push` +
+  发布——每发布一次都会重建条带并重新淡入，正是随机刷新时闪烁跳动的来源
+  （历史 beta16 的「逐张到位增量重建」已废弃）。**纯净卡片样式下也要走
+  refreshWall**（`refreshStats` 里 `wantThumb` 只管首图缩略图）。
   **替换条带必须交叉淡入**：`photos.ts` 的 `fade` / `fading` 状态机——新条带
   就绪时把旧条带留在 `fading` 里，按 `dt` 推进 0.6 秒（`smooth` 缓动），
   旧条带画 `1 − t`、新条带画 `t`，走完才丢弃旧的；没有旧条带（首次从空到有）
-  同样从 0 淡入。`fade < 1` 期间又来了新照片时**直接换条带、沿当前进度继续**，
-  不重新淡一遍（照片逐张到位时不会长时间停在半透明）
+  同样从 0 淡入。`setPhotos` 按 URL 串内容比对，同一批照片重复发布不重建；
+  条带偏移按行沿用旧值，换批时不跳位
 - **照片列表栏**：`settings.libraryBar`（bottom / side）二选一，
   `libraryThumbSize`（44–140，两形态共用）、`libraryColumns`（1–6，仅 side），
   外加 `libraryNativeRatio`（按原画幅显示）/ `libraryRatioLabel`（标注画幅比）/

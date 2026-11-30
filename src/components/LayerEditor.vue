@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
-  ArrowDown,
-  ArrowUp,
   CopyPlus,
   Eye,
   EyeOff,
+  Folder,
   Frame,
   GripVertical,
   Image as ImageIcon,
@@ -234,11 +233,31 @@ const editLayers = computed(() => wm.editTarget())
 
 const tplOpen = ref(false)
 const tplPending = ref<{ id: string; name: string; layers: WatermarkLayer[]; assets: unknown[]; builtin?: boolean } | null>(null)
+/** 模板选择弹窗的文件夹筛选：'all' 全部 / null 未分类 / 文件夹 id */
+const tplFolder = ref<string | null | 'all'>('all')
 const tplCanvases = new Map<string, HTMLCanvasElement>()
 let tplRenderSeq = 0
 
+/** 筛选条：全部 → 未分类 → 各文件夹，带模板数量 */
+const tplFolderTabs = computed(() => [
+  { key: 'all' as const, name: t('全部'), count: templates.all.length, folder: false },
+  { key: null, name: t('未分类'), count: templates.inFolder(null).length, folder: false },
+  ...templates.folders.map((f) => ({
+    key: f.id as string | null,
+    name: f.name,
+    count: templates.inFolder(f.id).length,
+    folder: true,
+  })),
+])
+
+/** 当前筛选下要显示的模板 */
+const tplShown = computed(() =>
+  tplFolder.value === 'all' ? templates.all : templates.inFolder(tplFolder.value),
+)
+
 function openTplPicker(): void {
   tplPending.value = null
+  tplFolder.value = 'all'
   tplOpen.value = true
 }
 
@@ -249,11 +268,11 @@ function setTplCanvas(id: string): (el: unknown) => void {
   }
 }
 
-watch(tplOpen, async (open) => {
+watch([tplOpen, tplFolder], async ([open]) => {
   if (!open) return
   const seq = ++tplRenderSeq
   await nextTick()
-  for (const tpl of templates.all) {
+  for (const tpl of tplShown.value) {
     const canvas = tplCanvases.get(tpl.id)
     if (!canvas) continue
     await renderTemplateThumb(canvas, tpl.layers, tpl.assets as never[])
@@ -710,17 +729,6 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
         >
           <Eye v-if="l.visible" :size="13" />
           <EyeOff v-else :size="13" />
-        </button>
-        <button class="tool" :aria-label="t('上移')" :disabled="i === 0" @click.stop="wm.move(i, -1)">
-          <ArrowUp :size="13" />
-        </button>
-        <button
-          class="tool"
-          :aria-label="t('下移')"
-          :disabled="i === editLayers.length - 1"
-          @click.stop="wm.move(i, 1)"
-        >
-          <ArrowDown :size="13" />
         </button>
         <button class="tool danger" :aria-label="t('删除图层')" @click.stop="wm.remove(l.id)">
           <Trash2 :size="13" />
@@ -1401,15 +1409,35 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
       @change="onImageFile"
     />
 
-    <!-- 模板选择：卡片网格带缩略图，选模板后决定完全覆盖还是追加水印层 -->
+    <!-- 模板选择：按文件夹筛选，卡片网格带缩略图，选模板后决定完全覆盖还是追加水印层 -->
     <AppDialog :open="tplOpen" :title="t('选择水印模板')" :width="480" @close="tplOpen = false">
-      <div v-if="!tplPending" class="tpl-grid">
-        <button v-for="tpl in templates.all" :key="tpl.id" class="tpl-card" @click="tplPending = tpl">
-          <canvas :ref="setTplCanvas(tpl.id)" class="tpl-thumb" />
-          <span class="tpl-name">{{ t(tpl.name) }}</span>
-          <span class="tpl-meta">{{ t('{0} 个图层', tpl.layers.length) }}<template v-if="tpl.builtin"> · {{ t('内置') }}</template></span>
-        </button>
-        <p v-if="!templates.all.length" class="empty">{{ t('还没有模板。先把当前配置存为模板。') }}</p>
+      <div v-if="!tplPending" class="tpl-picker">
+        <!-- 文件夹筛选：只在模板库已有文件夹时出现，没有文件夹就不占一行 -->
+        <div v-if="templates.folders.length" class="tpl-folders" role="tablist" :aria-label="t('模板文件夹')">
+          <button
+            v-for="f in tplFolderTabs"
+            :key="String(f.key)"
+            class="tpl-folder"
+            :class="{ on: tplFolder === f.key }"
+            role="tab"
+            :aria-selected="tplFolder === f.key"
+            @click="tplFolder = f.key"
+          >
+            <Folder v-if="f.folder" :size="12" />
+            <span class="tpl-folder-name">{{ f.name }}</span>
+            <span class="tpl-count">{{ f.count }}</span>
+          </button>
+        </div>
+        <div class="tpl-grid">
+          <button v-for="tpl in tplShown" :key="tpl.id" class="tpl-card" @click="tplPending = tpl">
+            <canvas :ref="setTplCanvas(tpl.id)" class="tpl-thumb" />
+            <span class="tpl-name">{{ t(tpl.name) }}</span>
+            <span class="tpl-meta">{{ t('{0} 个图层', tpl.layers.length) }}<template v-if="tpl.builtin"> · {{ t('内置') }}</template></span>
+          </button>
+          <p v-if="!tplShown.length" class="empty">
+            {{ templates.all.length ? t('这个文件夹里还没有模板') : t('还没有模板。先把当前配置存为模板。') }}
+          </p>
+        </div>
       </div>
       <div v-else class="tpl-confirm">
         <p class="tpl-question">
@@ -1476,6 +1504,48 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
   background: var(--bg);
   cursor: pointer;
 }
+/* 模板选择：文件夹筛选条 */
+.tpl-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.tpl-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-zoom, 1));
+  transition: color var(--dur-hover) var(--ease-soft), border-color var(--dur-hover) var(--ease-soft),
+    background var(--dur-hover) var(--ease-soft);
+}
+.tpl-folder:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tpl-folder.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tpl-folder-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.tpl-folder.on .tpl-count {
+  color: var(--accent);
+}
 /* 模板选择：卡片网格 */
 .tpl-grid {
   display: grid;
@@ -1483,6 +1553,9 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
   gap: 10px;
   max-height: 380px;
   overflow-y: auto;
+}
+.tpl-grid .empty {
+  grid-column: 1 / -1;
 }
 .tpl-card {
   display: flex;

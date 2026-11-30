@@ -340,7 +340,7 @@ const oobeConfirm = ref(false)
       </aside>
 
       <div ref="bodyEl" class="body">
-      <!-- 语言：固定第一位；四张语言行，选中即生效并持久化 -->
+      <!-- 语言：固定第一位；语言行按注册表顺序，选中即生效并持久化 -->
       <section v-show="activeSection === 'language'" :class="['group', groupCls]">
         <h2>{{ t('语言') }}</h2>
         <div class="lang-list" role="radiogroup" :aria-label="t('界面语言')">
@@ -354,7 +354,8 @@ const oobeConfirm = ref(false)
             @click="settings.locale = l.value"
           >
             <span class="lang-native">{{ l.label }}</span>
-            <span class="lang-hint">{{ t(l.hint) }}</span>            <Check v-if="settings.locale === l.value" :size="14" class="lang-check" />
+            <span class="lang-hint">{{ t(l.hint) }}</span>
+            <Check v-if="settings.locale === l.value" :size="14" class="lang-check" />
           </button>
         </div>
         <p class="note">{{ t('切换后界面文案立即更新，重启后保持。') }}</p>

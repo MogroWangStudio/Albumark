@@ -5,11 +5,10 @@
  * drawImage——逐帧去 cover 裁切几十张图是做不动的。主题色遮罩的渐变
  * 对象按「尺寸 + 配色」缓存，不再每帧新建。
  *
- * 增量重建 + 交叉淡入：新照片到位（或窗口尺寸变化）时只标记过期，下一帧
+ * 增量重建 + 交叉淡入：照片整批换新（或窗口尺寸变化）时只标记过期，下一帧
  * 在后台解码；新条带就绪后不是原地替换，而是旧条带淡出、新条带淡入
- * （滚动位置衔接，画面不跳）。首次从空到有同样是淡入。等待解码期间又
- * 来了新照片、上一次淡入还没走完时，直接换成更新的条带沿当前进度继续，
- * 不重新淡一遍——照片逐张到位时墙不会长时间停在半透明。
+ * （滚动位置衔接，画面不跳）。首次从空到有同样是淡入。调用方只在整批照片
+ * 都备好后才 setPhotos——逐张到位会让条带反复重建，正是闪烁跳动的来源。
  */
 
 import { withAlpha } from './color'
@@ -138,8 +137,13 @@ export function createPhotosFx(): PhotosFx {
   let mask: CanvasGradient | null = null
   let maskKey = ''
 
+  /** 照片键：内容相同就不重建条带，避免重复发布引发的无谓淡入 */
+  let key = ''
+
   function setPhotos(next: string[]): void {
-    if (next === urls) return
+    const nextKey = next.join('\n')
+    if (nextKey === key) return
+    key = nextKey
     urls = next
     stale = true
   }

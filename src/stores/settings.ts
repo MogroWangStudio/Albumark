@@ -4,7 +4,7 @@ import { registerPlugin } from '@capacitor/core'
 import { isCapacitor, isTauri, syncWindowBackground } from '@/core/platform'
 import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
 import type { UpdateChannel, UpdateSource } from '@/core/updater'
-import { detectLocale, type Locale } from '@/i18n/types'
+import { detectLocale, isLocale, type Locale } from '@/i18n/types'
 import { currentLocale } from '@/i18n/locale'
 
 export type ThemeMode =
@@ -422,7 +422,7 @@ function load(): AppSettings {
   const parsed = loadJson<Partial<AppSettings>>(PERSIST_KEY, {})
   const data = { ...DEFAULTS, ...parsed }
   // 语言：未知值（旧存档 / 手改）回落到系统语言
-  if (!['zh-CN', 'en', 'ja', 'ko'].includes(data.locale)) data.locale = DEFAULTS.locale
+  if (!isLocale(data.locale)) data.locale = DEFAULTS.locale
   // 默认缩放夹回档位
   const dz = Number(data.defaultZoom)
   data.defaultZoom = Number.isFinite(dz) ? Math.min(300, Math.max(30, Math.round(dz / 5) * 5)) : 100

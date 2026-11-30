@@ -1,20 +1,28 @@
 import { computed, type ComputedRef } from 'vue'
 import { currentLocale } from './locale'
+import de from './messages/de'
 import en from './messages/en'
+import es from './messages/es'
+import fr from './messages/fr'
 import ja from './messages/ja'
 import ko from './messages/ko'
+import zhTW from './messages/zh-TW'
 import type { Locale } from './types'
 
-export { LANGUAGES, detectLocale } from './types'
+export { LANGUAGES, detectLocale, isLocale } from './types'
 export type { Locale } from './types'
 
 /**
  * 翻译词条以「中文原文」为键：缺失翻译时原样回落到中文，界面永远不会显示
- * 裸键名。新增界面文案时直接 `t('中文原文')` 即可，再按需补 en / ja / ko。
+ * 裸键名。新增界面文案时直接 `t('中文原文')` 即可，再按需补各语种词条。
  * 需要插值用 `{0}`、`{1}`（按参数顺序替换），例如 `t('已保存模板「{0}」', name)`。
  */
 const DICTS: Record<Exclude<Locale, 'zh-CN'>, Record<string, string>> = {
+  'zh-TW': zhTW as Record<string, string>,
   en: en as Record<string, string>,
+  fr: fr as Record<string, string>,
+  de: de as Record<string, string>,
+  es: es as Record<string, string>,
   ja: ja as Record<string, string>,
   ko: ko as Record<string, string>,
 }

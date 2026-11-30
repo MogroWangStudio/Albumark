@@ -167,6 +167,9 @@ const messages: Record<string, string> = {
   "明度": "Luminosity",
 
   // 模板选择与保存
+  "未分类": "Unfiled",
+  "模板文件夹": "Template folders",
+  "编辑信息": "Edit info",
   "选择水印模板": "Choose a watermark template",
   "{0} 个图层": "{0} layers",
   "还没有模板。先把当前配置存为模板。": "No templates yet. Save the current setup as a template first.",

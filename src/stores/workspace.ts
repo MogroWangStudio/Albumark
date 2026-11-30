@@ -241,7 +241,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return list
   }
 
-  /** 按上面的规则抽一批照片并生成缩略图；结果逐张发布，背景层跟着增量重建 */
+  /** 按上面的规则抽一批照片并生成缩略图。
+   *  整批抽完、缩略图全部就绪后才一次性发布：逐张发布会让背景条带反复
+   *  重建，随机刷新时画面就会闪烁、滚动位置也跟着跳。 */
   async function refreshWall(): Promise<void> {
     const seq = ++wallSeq
     const stamp = wallSignature()
@@ -280,16 +282,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         const url = await thumbFromPath(path, pick.r?.name ?? cover)
         if (seq !== wallSeq) {
           if (url) URL.revokeObjectURL(url)
+          for (const u of urls) URL.revokeObjectURL(u)
           return
         }
-        if (url) {
-          urls.push(url)
-          setWallPhotos([...urls])
-        }
+        if (url) urls.push(url)
       } catch {
         /* 照片不可读（失联链接）：跳过这一张 */
       }
     }
+    if (seq !== wallSeq) {
+      for (const u of urls) URL.revokeObjectURL(u)
+      return
+    }
+    // 整批就绪：只发布一次，背景层一次交叉淡入到位
+    setWallPhotos(urls)
   }
 
   /**
