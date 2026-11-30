@@ -291,6 +291,17 @@ const messages: Record<string, string> = {
   "已删除 {0} 个模板": "Deleted {0} templates",
   "将删除 {0} 个自建模板，此操作不可撤销。确定删除吗？": "Deletes {0} custom templates. This cannot be undone. Continue?",
   "这个文件夹里还没有模板": "No templates in this folder yet",
+  "编辑模板信息": "Edit template info",
+  "署名（可选）": "Credit (optional)",
+  "作者或工作室": "Author or studio",
+  "说明（可选）": "Description (optional)",
+  "这个模板适合什么场景、怎么用": "What this template is for and how to use it",
+  "卡片封面": "Card cover",
+  "已使用自选封面": "Using a custom cover",
+  "自动按照片样张生成": "Generated from the sample photo",
+  "选择图片…": "Choose image…",
+  "恢复自动生成": "Back to auto",
+  "选择封面图片": "Choose a cover image",
 }
 
 export default messages

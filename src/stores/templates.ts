@@ -30,6 +30,10 @@ interface SavedTemplate {
   updatedAt?: number
   /** 所属文件夹；缺省 = 根目录 */
   folderId?: string
+  /** 署名 / 说明 / 自选封面：随模板保存，导出 zip 时一并带走 */
+  author?: string
+  description?: string
+  thumbnail?: string
   layers: WatermarkTemplate['layers']
   assets: WatermarkTemplate['assets']
 }
@@ -181,18 +185,29 @@ function migrateTemplateLayers(tpl: SavedTemplate): SavedTemplate {
   return { ...tpl, layers: tpl.layers.map(migrateOffsetsToPx) }
 }
 
+/** 读档后的容错：署名 / 说明 / 封面只接受字符串，其余当作没填 */
+function normalizeTemplate(tpl: SavedTemplate): SavedTemplate {
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
+  return {
+    ...tpl,
+    author: str(tpl.author),
+    description: str(tpl.description),
+    thumbnail: str(tpl.thumbnail),
+  }
+}
+
 /** 读存档：v3 直接读；v2 数组迁移成「无文件夹」；更旧的两个键按原逻辑并入 */
 function loadStore(): TemplateStoreFile {
   const empty: TemplateStoreFile = { templates: [], folders: [], builtinFolder: {} }
   const v3 = loadJson<TemplateStoreFile | null>(PERSIST_KEY, null)
   if (v3 && Array.isArray(v3.templates)) {
     return {
-      templates: v3.templates,
+      templates: v3.templates.map(normalizeTemplate),
       folders: Array.isArray(v3.folders) ? v3.folders : [],
       builtinFolder: v3.builtinFolder && typeof v3.builtinFolder === 'object' ? v3.builtinFolder : {},
     }
   }
-  const migrated = { ...empty, templates: loadSaved() }
+  const migrated = { ...empty, templates: loadSaved().map(normalizeTemplate) }
   return migrated
 }
 
@@ -232,6 +247,11 @@ export const useTemplatesStore = defineStore('templates', () => {
     ...saved.value.map((s) => ({
       id: s.id,
       name: s.name,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      author: s.author,
+      description: s.description,
+      thumbnail: s.thumbnail,
       layers: s.layers,
       assets: s.assets,
     })),
@@ -359,15 +379,30 @@ export const useTemplatesStore = defineStore('templates', () => {
     return true
   }
 
-  function rename(id: string, name: string): void {
+  /** 编辑模板信息：名称 / 署名 / 说明 / 卡片封面一次写回（内置模板不可改）。
+   *  封面为 null 即恢复为按图层自动生成；连同封面一起超限时返回 false */
+  function setInfo(
+    id: string,
+    info: { name: string; author: string; description: string; thumbnail: string | null },
+  ): boolean {
     const tpl = saved.value.find((x) => x.id === id)
-    if (!tpl) return
-    tpl.name = name.trim() || tpl.name
-    tpl.updatedAt = Date.now()
+    if (!tpl) return false
+    // 没填的署名 / 说明不落盘（空串不如不存），封面为 null 即恢复自动生成
+    const next: SavedTemplate = {
+      ...tpl,
+      name: info.name.trim() || tpl.name,
+      author: info.author.trim() || undefined,
+      description: info.description.trim() || undefined,
+      thumbnail: info.thumbnail ?? undefined,
+      updatedAt: Date.now(),
+    }
+    if (overLimit(next)) return false
+    saved.value = saved.value.map((x) => (x.id === id ? next : x))
     persist()
+    return true
   }
 
-  /** 复制任意模板（含内置）为新的自建模板，返回新 id */
+  /** 复制任意模板（含内置）为新的自建模板，返回新 id；署名 / 说明 / 封面一并带走 */
   function duplicate(id: string): string | null {
     const src = all.value.find((x) => x.id === id)
     if (!src) return null
@@ -375,6 +410,9 @@ export const useTemplatesStore = defineStore('templates', () => {
       id: uid(),
       name: t('{0} 副本', src.name),
       createdAt: Date.now(),
+      author: src.author,
+      description: src.description,
+      thumbnail: src.thumbnail,
       layers: structuredClone(src.layers),
       assets: structuredClone(src.assets),
     }
@@ -414,6 +452,9 @@ export const useTemplatesStore = defineStore('templates', () => {
       id: uid(),
       name: uniqueName(tpl.name),
       createdAt: Date.now(),
+      author: tpl.author,
+      description: tpl.description,
+      thumbnail: tpl.thumbnail,
       layers,
       assets,
     }
@@ -442,7 +483,7 @@ export const useTemplatesStore = defineStore('templates', () => {
     get,
     save,
     update,
-    rename,
+    setInfo,
     duplicate,
     importTemplate,
     remove,

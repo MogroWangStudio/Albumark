@@ -227,10 +227,12 @@ const selectedDirs = computed(() =>
 )
 
 /* 框选(rubber band):多选模式下在页面任意位置按下拖动,与行/卡相交即选中。
-   起点不光是列表 / 网格的空白:标题下、搜索框旁、乃至卡片自己的上方都能起框
+   宿主是整页(含卡片外的留白):标题下、搜索框旁、乃至卡片自己的上方都能起框
    (按下后拖出才算框选,原地松手仍是点选)。手势识别在 core/rubberband.ts,
    这里只决定「框到了什么」 */
 let rubberBase: Set<string> | null = null
+/** 页面根节点:框选的坐标系与选框覆盖层的定位基准 */
+const pageEl = ref<HTMLElement | null>(null)
 
 const {
   style: rubberStyle,
@@ -239,6 +241,7 @@ const {
 } = useRubberBand({
   // 触屏上拖动是滚动,不框选
   enabled: () => isSelecting.value && !isCoarse.value,
+  host: () => pageEl.value,
   onStart: () => {
     // 框选是在既有选择上追加,不清空已选中的项
     rubberBase = new Set(selected.value)
@@ -695,7 +698,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ws-page" :class="{ 'bg-motion': settings.bgPreset === 'canvas' }">
+  <div
+    ref="pageEl"
+    class="ws-page"
+    :class="{ 'bg-motion': settings.bgPreset === 'canvas' }"
+    @pointerdown="onRubberDown"
+  >
     <!-- 背景层：铺满页面且不随内容滚动（纯色 / 渐变 / canvas 动效） -->
     <WorkspaceBackground :active="step !== 'oobe'" />
     <div class="ws-scroll">
@@ -732,7 +740,6 @@ onMounted(() => {
             v-if="fsAvailable && ws.subPage === 'dirs'"
             key="dirs"
             class="card grow subpage"
-            @pointerdown="onRubberDown"
           >
             <header class="sec-head">
               <div class="sec-title">
@@ -848,16 +855,10 @@ onMounted(() => {
             <p v-else class="empty">
               {{ dirQuery ? t('没有匹配的工作目录') : t('还没有工作目录') }}
             </p>
-            <div
-              v-if="rubberStyle && selectScope === 'dirs'"
-              class="rubber"
-              :style="rubberStyle"
-              aria-hidden="true"
-            ></div>
           </section>
 
           <!-- 页面 ②：工作项目（返回可回工作目录页；安卓侧滑返回同一层级） -->
-          <section v-else key="projects" class="card grow subpage" @pointerdown="onRubberDown">
+          <section v-else key="projects" class="card grow subpage">
             <template v-if="fsAvailable && ws.dir">
               <header class="sec-head">
                 <div class="sec-title">
@@ -1008,12 +1009,6 @@ onMounted(() => {
             <p v-else class="empty">
               {{ prjQuery ? t('没有匹配的工作项目') : t('这个目录里还没有工作项目') }}
             </p>
-            <div
-              v-if="rubberStyle && selectScope === 'projects'"
-              class="rubber"
-              :style="rubberStyle"
-              aria-hidden="true"
-            ></div>
           </template>
 
           <template v-else-if="fsAvailable && !sandboxedFs">
@@ -1058,6 +1053,9 @@ onMounted(() => {
       </div>
     </Transition>
     </div>
+
+    <!-- 框选覆盖层：坐标以整页为基准，两页共用（页面留白处起的框也要画得出来） -->
+    <div v-if="rubberStyle" class="rubber" :style="rubberStyle" aria-hidden="true"></div>
 
     <!-- 移除工作目录记录 -->
     <AppDialog :open="!!removeDirTarget" :title="t('移除工作目录')" :width="380" @close="removeDirTarget = null">
@@ -1249,7 +1247,7 @@ onMounted(() => {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-/* 两级页卡片:多选框选覆盖层的定位基准 */
+/* 两级页卡片：保持相对定位（框选覆盖层挂在页面根上，不再以卡片为基准） */
 .card.grow.subpage {
   position: relative;
 }
@@ -1366,6 +1364,7 @@ onMounted(() => {
   font-size: calc(11px * var(--ui-zoom, 1));
   color: var(--text-3);
 }
+/* 框选矩形：挂在页面根上，页面留白处起的框也画得出来 */
 .rubber {
   position: absolute;
   z-index: 5;
@@ -1394,8 +1393,21 @@ onMounted(() => {
 .dir-row.selecting {
   background: var(--hover);
 }
-.prj-card.selecting {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+/* 卡片选中态画在最上层：封面与压暗层都是铺满卡片的绝对定位层，
+   画在背景之上的 inset 阴影会被它们整层盖住（选中后完全看不到描边） */
+.prj-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 1.5px solid var(--accent);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-soft);
+}
+.prj-card.selecting::after {
+  opacity: 1;
 }
 .prj-card .sel-dot {
   position: absolute;
@@ -1700,22 +1712,21 @@ h1 {
   transform: scale(0.98);
 }
 /* 首图封面：铺满卡片。解码完成前保持透明，loaded 后用 animation 淡入——
-   入场是一次性的（结束值即普通声明值，不用 forwards 锁住），
-   之后的悬停明暗才交给下面的 transition */
+   入场是一次性的（结束值即普通声明值，不用 forwards 锁住）。
+   四边各溢出 1px、由卡片的圆角裁切：封面在自己的合成层上，层的边界按设备
+   像素取整后会与布局差出零点几像素，不溢出的话「返回目录页再进入」时
+   底边会露出一条缝。照片保持原亮度，不叠任何压暗 */
 .prj-cover {
   position: absolute;
-  inset: 0;
+  inset: -1px;
   z-index: 0;
-  width: 100%;
-  height: 100%;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
   object-fit: cover;
   object-position: center;
-  opacity: 0.82;
-  transform: scale(1);
+  transform: none;
   transform-origin: center;
-  transition:
-    opacity var(--dur) var(--ease-soft),
-    transform 640ms var(--ease-soft);
+  transition: transform 640ms var(--ease-soft);
   pointer-events: none;
 }
 .prj-cover.loaded {
@@ -1728,7 +1739,6 @@ h1 {
   }
 }
 .prj-card.style-thumbnail:hover .prj-cover {
-  opacity: 1;
   transform: scale(1.06);
 }
 /* 缩略图之上的内容统一抬一层，保证图标 / 名称 / 统计始终可读
@@ -1737,31 +1747,25 @@ h1 {
   position: relative;
   z-index: 2;
 }
-/* 压在封面之上、文字之下的两层轴对齐渐变：自底向上（底边整条压暗，承住
-   左下角的文字；按固定像素贴合文字组，卡片再高也只压住下方这一带）+
-   自左向右（文字区再深一点，右上角留给照片）。
-   不能用固定角度的对角渐变：它的等值线恒为 45°，宽卡片上会一路盖到底边
-   左侧，照片在底部显示不出来（「卡片底部有缝隙」的来源） */
+/* 压在封面之上、文字之下的单层轴对齐渐变：自底向上，底边整条不透明，承住
+   左下角的名字 / 统计 / 图标。只有这一层——照片不再被横向的渐变压暗，
+   上方与右侧完整留给头图。不能用固定角度的对角渐变：它的等值线恒为 45°，
+   宽卡片上会一路盖到底边左侧，照片在底部显示不出来。
+   底边溢出 1px：与封面同理，层的边界取整后渐变仍要盖到卡片最底边 */
 .prj-wash {
   position: absolute;
-  inset: 0;
+  inset: 0 0 -1px 0;
   z-index: 1;
   /* 承住文字的功能性压暗层，不是氛围装饰：底边必须整条不透明，照片再花也要保证名称可读 */
   /* deslop-ignore-next-line 06 */
   background: linear-gradient(
-      to top,
-      var(--bg) 0,
-      var(--bg) 48px,
-      color-mix(in srgb, var(--bg) 72%, transparent) 74px,
-      color-mix(in srgb, var(--bg) 36%, transparent) 100px,
-      transparent 128px
-    ),
-    linear-gradient(
-      to right,
-      color-mix(in srgb, var(--bg) 62%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 22%, transparent) 48%,
-      transparent 78%
-    );
+    to top,
+    var(--bg) 0,
+    var(--bg) 56px,
+    color-mix(in srgb, var(--bg) 82%, transparent) 80px,
+    color-mix(in srgb, var(--bg) 42%, transparent) 108px,
+    transparent 152px
+  );
   pointer-events: none;
 }
 /* 图标盒固定 17px：自定义 emoji 与默认线性图标同尺寸，不因字体回落忽大忽小 */
@@ -1882,7 +1886,7 @@ h1 {
     transform 300ms var(--ease-soft);
 }
 /* 离场页必须脱离文档流叠在新页之上；选择器带上 .card.grow.subpage
-   提权——卡片自身的 position: relative（框选基准）优先级更高，
+   提权——卡片自身的 position: relative 优先级更高，
    会被覆盖成 relative，离场页留在流内把两页高度叠在一起，过渡全程炸跳 */
 .card.grow.subpage.wsp-push-leave-active,
 .card.grow.subpage.wsp-pop-leave-active {

@@ -122,6 +122,10 @@ const messages: Record<string, string> = {
   "已交给系统安装，按提示完成更新":
     "Handed off to the system installer — follow the prompts to finish",
   "更新包已就绪": "Update package ready",
+  "{0} 个版本": "{0} versions",
+  "正式版": "Stable",
+  "测试版": "Beta",
+  "没有这一类型的版本。": "No versions of this type.",
 }
 
 export default messages

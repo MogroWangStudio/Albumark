@@ -2946,10 +2946,18 @@ onBeforeUnmount(() => {
 .zoom-step:disabled {
   opacity: 0.35;
 }
+/* 箭头位宽 = 箭头自身 + 与数值的间距。箭头绝对定位、不占布局位，
+   这段宽度由徽章的最小宽度补回来——药丸总宽不变，两侧按钮不左右跳 */
 .zoom-badge {
+  --caret-w: 13px;
+  position: relative;
   display: inline-flex;
   align-items: center;
+  /* 数值默认在徽章里居中（箭头隐藏时看起来才是正中） */
+  justify-content: center;
   height: 20px;
+  /* 数值区留足四位数宽度：75% → 100% 位数变化时两侧按钮不左右跳 */
+  min-width: calc(2.7em + var(--caret-w) + 10px);
   padding: 0 5px;
   border-radius: 999px;
   font-size: calc(11px * var(--ui-zoom, 1));
@@ -2964,15 +2972,25 @@ onBeforeUnmount(() => {
   color: var(--text);
   background: var(--hover);
 }
-/* 数值区留足四位数宽度：75% → 100% 位数变化时两侧按钮不左右跳 */
 .zoom-val {
   min-width: 2.7em;
   text-align: center;
+  transition: transform var(--dur-hover) var(--ease-soft);
 }
-/* 箭头常驻占位、只切透明度：悬停时药丸不扩宽，右侧加号不会被推走 */
+/* 悬停 / 展开时箭头显现：数值左移半个箭头位宽，贴到内容区左侧让位 */
+.zoom-badge:hover .zoom-val,
+.zoom-badge.open .zoom-val {
+  transform: translateX(calc(var(--caret-w) / -2));
+}
+/* 箭头常驻在徽章右侧、只切透明度；用 margin 而不是 transform 做垂直居中，
+   transform 留给下面的位移与翻转 */
 .zoom-caret {
+  position: absolute;
+  right: 5px;
+  top: 50%;
   width: 11px;
-  margin-left: 2px;
+  height: 11px;
+  margin-top: -5.5px;
   opacity: 0;
   transform: translateY(1px);
   transition:

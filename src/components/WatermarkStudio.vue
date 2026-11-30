@@ -93,10 +93,14 @@ async function saveAsNew(): Promise<void> {
 async function exportEditing(): Promise<void> {
   const data = wm.serialize()
   const meta = editingId.value ? templates.get(editingId.value) : undefined
+  // 署名 / 说明 / 封面跟着模板一起走：导出的是「这个模板」，不只是图层
   const tpl: WatermarkTemplate = {
     id: editingId.value ?? 'current',
     name: meta?.name ?? editingName.value,
     createdAt: meta?.createdAt ?? Date.now(),
+    author: meta?.author,
+    description: meta?.description,
+    thumbnail: meta?.thumbnail,
     layers: data.layers,
     assets: data.assets,
   }

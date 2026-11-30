@@ -7,6 +7,7 @@ import {
   Copy,
   Crop,
   Droplets,
+  LayoutGrid,
   Link2,
   Link2Off,
   LoaderCircle,
@@ -15,6 +16,7 @@ import {
   Square,
   X,
 } from 'lucide-vue-next'
+import { aspectLabel } from '@/core/aspect'
 import { exifSummaryLine } from '@/core/exif'
 import { composeThumb } from '@/core/compose'
 import { isTauri, pickDirectory } from '@/core/platform'
@@ -27,10 +29,12 @@ import { useWatermarkStore } from '@/stores/watermark'
 import { useWorkspaceStore, type RelinkCandidate } from '@/stores/workspace'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import AppPopover from '@/components/ui/AppPopover.vue'
+import LibraryLayoutPanel from '@/components/LibraryLayoutPanel.vue'
 import RelinkDialog from '@/components/RelinkDialog.vue'
 
 /**
- * 照片列表栏。同一个组件两种形态（只能在设置里二选一）：
+ * 照片列表栏。同一个组件两种形态（形态在布局浮层或设置里切换）：
  * - bottom：预览下方的单行横条，横向滚动；
  * - side：与操作面板同款的悬浮卡片，贴在工作区一侧，网格纵向滚动，
  *   标题栏可按住拖动换边（指针事件交给 App.vue 的吸附手势处理）。
@@ -48,8 +52,24 @@ const props = withDefaults(
     columns?: number
     /** 缩略图边长（px），两种形态共用 */
     thumbSize?: number
+    /** 按照片原始画幅完整显示缩略图（格子不变，不裁成方形） */
+    nativeRatio?: boolean
+    /** 在缩略图角上标注画幅比 */
+    ratioLabel?: boolean
+    /** 状态图标（角标）的边长（px） */
+    badgeSize?: number
   }>(),
-  { layout: 'bottom', side: 'left', open: true, dragging: false, columns: 2, thumbSize: 60 },
+  {
+    layout: 'bottom',
+    side: 'left',
+    open: true,
+    dragging: false,
+    columns: 2,
+    thumbSize: 60,
+    nativeRatio: false,
+    ratioLabel: false,
+    badgeSize: 15,
+  },
 )
 
 const emit = defineEmits<{
@@ -144,6 +164,12 @@ function flags(id: string): ('adj' | 'wm' | 'crop')[] {
   const c = adjust.cropOf(id)
   if (c && !isPlainFullCrop(c)) out.push('crop')
   return out
+}
+
+/** 画幅比标注：按照片当前输出尺寸（含裁剪与旋转），所见即所得 */
+function aspectOf(item: { id: string; width: number; height: number }): string {
+  const size = croppedSize(item.width, item.height, adjust.cropOf(item.id))
+  return aspectLabel(size.w, size.h)
 }
 
 const active = computed(() => images.active)
@@ -301,6 +327,15 @@ const marqueeStyle = computed(() => {
     ? { left: `${m.x}px`, top: `${m.y}px`, width: `${m.w}px`, height: `${m.h}px` }
     : {}
 })
+
+/* ---------- 布局浮层：就地调节形态 / 缩略图 / 画幅 / 角标，边调边看 ---------- */
+
+const layoutPop = ref<InstanceType<typeof AppPopover> | null>(null)
+/** 侧边栏收起、离开项目时一并收起浮层 */
+watch(
+  () => [props.layout, props.open],
+  () => layoutPop.value?.close(),
+)
 </script>
 
 <template>
@@ -310,7 +345,7 @@ const marqueeStyle = computed(() => {
       props.layout === 'side' ? `side toward-${props.side}` : 'bottom material',
       { closed: props.layout === 'side' && !props.open },
     ]"
-    :style="{ '--thumb': `${props.thumbSize}px`, '--cols': props.columns }"
+    :style="{ '--thumb': `${props.thumbSize}px`, '--cols': props.columns, '--badge': `${props.badgeSize}px` }"
   >
     <!-- 卡片本体：侧边形态的外框与收起动画都落在这一层，根节点只承担定位与拖动位移 -->
     <div class="card">
@@ -327,6 +362,23 @@ const marqueeStyle = computed(() => {
       <span class="side-title">{{ t('照片') }}</span>
       <span class="side-count">{{ images.count }}</span>
       <span class="flex" />
+      <!-- 布局按钮不交给拖动手势：按下即截断，否则一点开浮层标题栏就开始跟手 -->
+      <span class="head-tool" @pointerdown.stop>
+        <AppPopover
+          ref="layoutPop"
+          align="right"
+          :width="296"
+          :title="t('照片列表栏布局')"
+          :label="t('照片列表栏布局')"
+        >
+          <template #trigger>
+            <span class="head-btn" aria-hidden="true">
+              <LayoutGrid :size="14" />
+            </span>
+          </template>
+          <LibraryLayoutPanel />
+        </AppPopover>
+      </span>
       <button class="collapse" :title="t('收起照片列表')" @click="emit('update:open', false)">
         <ChevronRight v-if="props.side === 'right'" :size="14" />
         <ChevronLeft v-else :size="14" />
@@ -341,7 +393,12 @@ const marqueeStyle = computed(() => {
         v-for="(item, i) in images.items"
         :key="item.id"
         class="thumb"
-        :class="{ active: item.id === images.activeId, selected: images.selectedIds.has(item.id), missing: item.missing }"
+        :class="{
+          active: item.id === images.activeId,
+          selected: images.selectedIds.has(item.id),
+          missing: item.missing,
+          native: props.nativeRatio,
+        }"
         :data-id="item.id"
         @click="onThumbClick($event, item.id)"
         @pointerdown="onThumbDown"
@@ -364,6 +421,12 @@ const marqueeStyle = computed(() => {
         >
           <CheckSquare :size="13" />
         </span>
+        <!-- 画幅比标注：右下角；与入库方式角标同在时往左让一格 -->
+        <span
+          v-if="props.ratioLabel && !item.missing"
+          class="ratio"
+          :class="{ shift: mixedKinds && !item.missing }"
+        >{{ aspectOf(item) }}</span>
         <span v-if="mixedKinds && !item.missing" class="kind" :title="item.kind === 'link' ? t('链接源文件') : t('已复制原文件')">
           <Link2 v-if="item.kind === 'link'" :size="9" />
           <Copy v-else :size="9" />
@@ -372,7 +435,7 @@ const marqueeStyle = computed(() => {
           v-for="(f, fi) in item.missing ? [] : flags(item.id)"
           :key="f"
           class="flag"
-          :style="{ right: `${3 + fi * 17}px` }"
+          :style="{ right: `calc(3px + ${fi} * (var(--badge) + 2px))` }"
           :title="f === 'adj' ? t('这张照片已开启单独调节') : f === 'wm' ? t('这张照片已开启单独水印') : t('这张照片已裁剪 / 变换')"
         >
           <SlidersHorizontal v-if="f === 'adj'" :size="9" />
@@ -419,6 +482,22 @@ const marqueeStyle = computed(() => {
       </template>
       <button v-else-if="images.selectedIds.size > 1" class="link" @click="askRemoveSelected">{{ t('移除所选') }}</button>
       <button v-if="images.count && !images.multiSelect" class="link" @click="askRemoveAll">{{ t('清空') }}</button>
+      <!-- 底部形态：布局入口放在底栏（侧边形态的布局入口在标题栏上） -->
+      <AppPopover
+        v-if="props.layout !== 'side'"
+        ref="layoutPop"
+        align="right"
+        :width="296"
+        :title="t('照片列表栏布局')"
+        :label="t('照片列表栏布局')"
+      >
+        <template #trigger>
+          <span class="foot-btn" aria-hidden="true">
+            <LayoutGrid :size="13" />
+          </span>
+        </template>
+        <LibraryLayoutPanel />
+      </AppPopover>
       <button class="link toggle" :class="{ on: images.multiSelect }" @click="images.toggleMultiSelect()">
         <CheckSquare :size="12" />{{ images.multiSelect ? t('完成') : t('选择') }}
       </button>
@@ -467,6 +546,8 @@ const marqueeStyle = computed(() => {
   box-shadow: var(--shadow-panel);
   overflow: hidden;
   transition: transform 360ms var(--ease-soft), opacity 360ms var(--ease-soft);
+  /* 以卡片自身的宽度做容器查询：栏很窄时隐藏标题文字（见文件末尾） */
+  container-type: inline-size;
 }
 /* 收起：朝吸附缘滑出（与展开同一路径可逆） */
 .strip.side.closed .card {
@@ -506,7 +587,13 @@ const marqueeStyle = computed(() => {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.collapse {
+/* 标题栏上的两个图标按钮：布局入口与收起箭头同尺寸、同悬停 */
+.head-tool {
+  flex: none;
+  display: inline-flex;
+}
+.collapse,
+.head-btn {
   width: 24px;
   height: 24px;
   flex: none;
@@ -516,7 +603,8 @@ const marqueeStyle = computed(() => {
   color: var(--text-3);
   transition: background var(--dur-hover) var(--ease-soft), color var(--dur-hover) var(--ease-soft);
 }
-.collapse:hover {
+.collapse:hover,
+.head-btn:hover {
   background: var(--active);
   color: var(--text);
 }
@@ -562,6 +650,10 @@ const marqueeStyle = computed(() => {
   height: 100%;
   object-fit: cover;
 }
+/* 按原画幅显示：格子尺寸不变，照片完整显示不裁切，四周留边 */
+.thumb.native img {
+  object-fit: contain;
+}
 .thumb.missing {
   display: grid;
   place-items: center;
@@ -578,6 +670,16 @@ const marqueeStyle = computed(() => {
 .thumb.active {
   border-color: var(--accent);
 }
+/* 缩略图上的角标（勾选 / 入库方式 / 单独处理 / 序号 / 移除 / 画幅比）：
+   尺寸统一由 --badge 驱动——对应布局设置里的「状态图标大小」。
+   图标组件的 size 只接受数字，实际尺寸由这里覆盖成 1em，跟随各角标的字号 */
+.pick svg,
+.kind svg,
+.flag svg,
+.rm svg {
+  width: 1em;
+  height: 1em;
+}
 /* 多选模式下的勾选角标 */
 .pick {
   position: absolute;
@@ -585,6 +687,7 @@ const marqueeStyle = computed(() => {
   left: 3px;
   display: grid;
   place-items: center;
+  font-size: calc(var(--badge) * 0.87);
   color: var(--accent);
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6));
 }
@@ -619,49 +722,69 @@ const marqueeStyle = computed(() => {
   position: absolute;
   left: 4px;
   bottom: 3px;
-  font-size: calc(10px * var(--ui-zoom, 1));
+  font-size: calc(var(--badge) * 0.667 * var(--ui-zoom, 1));
   line-height: 1;
-  padding: 2px 4px;
+  padding: 0.2em 0.4em;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font-variant-numeric: tabular-nums;
 }
+/* 画幅比标注：右下角，与序号同一标签语言；有入库方式角标时让到它左边 */
+.ratio {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font-size: calc(var(--badge) * 0.667 * var(--ui-zoom, 1));
+  line-height: 1;
+  padding: 0.2em 0.4em;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ratio.shift {
+  right: calc(6px + var(--badge));
+}
 .kind {
   position: absolute;
   right: 4px;
   bottom: 3px;
-  width: 15px;
-  height: 15px;
+  width: var(--badge);
+  height: var(--badge);
   display: grid;
   place-items: center;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.55);
   color: var(--accent);
+  font-size: calc(var(--badge) * 0.6);
 }
 /* 单独调节 / 单独水印 / 裁剪角标：右上角横排 */
 .flag {
   position: absolute;
   top: 3px;
-  width: 15px;
-  height: 15px;
+  width: var(--badge);
+  height: var(--badge);
   display: grid;
   place-items: center;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.55);
   color: var(--accent);
+  font-size: calc(var(--badge) * 0.6);
 }
 .rm {
   position: absolute;
   top: 3px;
   right: 3px;
-  width: 16px;
-  height: 16px;
+  width: calc(var(--badge) + 1px);
+  height: calc(var(--badge) + 1px);
   display: grid;
   place-items: center;
   border-radius: 5px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
+  font-size: calc(var(--badge) * 0.733);
   opacity: 0;
   transition: opacity var(--dur-hover) var(--ease-soft);
 }
@@ -720,6 +843,27 @@ const marqueeStyle = computed(() => {
 }
 .link.warn:disabled {
   cursor: default;
+}
+/* 底部形态的布局入口：与底栏的文字按钮同一悬停语言，只放图标 */
+.foot-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--text-2);
+  transition: color var(--dur-hover) var(--ease-soft), background var(--dur-hover) var(--ease-soft);
+}
+.foot-btn:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+/* 侧边栏很窄（1 列小缩略图）时放不下标题与数量：只留两个图标按钮 */
+@container (max-width: 150px) {
+  .side-title,
+  .side-count {
+    display: none;
+  }
 }
 .spin {
   animation: strip-spin 0.9s linear infinite;

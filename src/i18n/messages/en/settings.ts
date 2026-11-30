@@ -242,6 +242,13 @@ const messages: Record<string, string> = {
   "品牌图形循环浮现与甩出": "The brand mark fades in and its triangles flick out",
   "工作项目里的照片排成斜行缓慢流动": "Photos from your work projects drift across tilted rows",
   "品牌图形在随机位置勾勒浮现再淡出": "The brand mark is outlined at random spots, fills in, then fades",
+  "历史版本": "Version history",
+  "查看全部已发布版本，可就地更新或降级": "Browse every published version to update or roll back in place",
+  "形态": "Position",
+  "按原画幅显示": "Show at original aspect ratio",
+  "标注画幅比": "Label aspect ratio",
+  "状态图标大小": "Status icon size",
+  "照片列表栏布局": "Photo list layout",
 }
 
 export default messages

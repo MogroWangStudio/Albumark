@@ -5,8 +5,11 @@
  * drawImage——逐帧去 cover 裁切几十张图是做不动的。主题色遮罩的渐变
  * 对象按「尺寸 + 配色」缓存，不再每帧新建。
  *
- * 增量重建：新照片到位（或窗口尺寸变化）时只标记过期，下一帧在后台解码；
- * 新条带就绪前旧的继续流动，就绪后原地替换，各行的滚动位置保持不变。
+ * 增量重建 + 交叉淡入：新照片到位（或窗口尺寸变化）时只标记过期，下一帧
+ * 在后台解码；新条带就绪后不是原地替换，而是旧条带淡出、新条带淡入
+ * （滚动位置衔接，画面不跳）。首次从空到有同样是淡入。等待解码期间又
+ * 来了新照片、上一次淡入还没走完时，直接换成更新的条带沿当前进度继续，
+ * 不重新淡一遍——照片逐张到位时墙不会长时间停在半透明。
  */
 
 import { withAlpha } from './color'
@@ -56,6 +59,14 @@ function seededShuffle<T>(list: T[], seed: number): T[] {
 
 /** 一行最多铺多少张不同的照片（再多只是重复，条带却按张数变长、吃显存） */
 const MAX_PER_ROW = 16
+
+/** 新旧条带交叉淡入的时长（秒） */
+const FADE_S = 0.6
+
+/** 平滑步进：两头慢、中间快，淡入淡出不显得机械 */
+function smooth(t: number): number {
+  return t * t * (3 - 2 * t)
+}
 
 function buildBand(
   imgs: HTMLImageElement[],
@@ -120,6 +131,10 @@ export function createPhotosFx(): PhotosFx {
   let stale = true
   let building = false
   let bands: Band[] = []
+  /** 正在淡出的上一批条带；null = 没有在过渡 */
+  let fading: Band[] | null = null
+  /** 当前淡入进度 0 → 1；1 = 画面稳定 */
+  let fade = 1
   let mask: CanvasGradient | null = null
   let maskKey = ''
 
@@ -143,7 +158,15 @@ export function createPhotosFx(): PhotosFx {
     stale = false
     try {
       const imgs = (await Promise.all(urls.map(loadImage))).filter((x): x is HTMLImageElement => !!x)
-      bands = imgs.length ? buildAll(imgs, f.w, f.h, f.palette.surface, bands) : []
+      const next = imgs.length ? buildAll(imgs, f.w, f.h, f.palette.surface, bands) : []
+      if (fade < 1) {
+        // 上一次淡入还没走完：直接换成更新的条带，沿当前进度继续
+        bands = next
+      } else {
+        fading = bands.length ? bands : null
+        bands = next
+        fade = 0
+      }
     } catch {
       bands = []
     } finally {
@@ -159,12 +182,11 @@ export function createPhotosFx(): PhotosFx {
     )
   }
 
-  function draw(f: FxFrame): boolean {
-    const { ctx, w, h, dt } = f
-    if (stale && !building) void rebuild(f)
-    ctx.fillStyle = f.palette.canvas
-    ctx.fillRect(0, 0, w, h)
-    for (const band of bands) {
+  /** 画一批条带并推进各自的滚动位置；alpha ≤ 0 时整批跳过 */
+  function paintBands(ctx: FxFrame['ctx'], list: Band[], w: number, dt: number, alpha: number): void {
+    if (alpha <= 0) return
+    ctx.globalAlpha = alpha
+    for (const band of list) {
       band.offset = (((band.offset + band.speed * dt) % band.stripW) + band.stripW) % band.stripW
       ctx.save()
       // 每行绕自身中心轻微倾斜，行与行交错成「墙」
@@ -176,6 +198,25 @@ export function createPhotosFx(): PhotosFx {
         ctx.drawImage(band.strip, x, band.y)
       }
       ctx.restore()
+    }
+    ctx.globalAlpha = 1
+  }
+
+  function draw(f: FxFrame): boolean {
+    const { ctx, w, h, dt } = f
+    if (stale && !building) void rebuild(f)
+    ctx.fillStyle = f.palette.canvas
+    ctx.fillRect(0, 0, w, h)
+    // 交叉淡入：旧条带按 (1 − t) 淡出、新条带按 t 淡入；走完即丢掉旧的。
+    // 没有旧条带（首次从空到有）时新条带同样从 0 淡入，不从黑底硬切
+    if (fade < 1) fade = Math.min(1, fade + dt / FADE_S)
+    const t = smooth(fade)
+    if (fade < 1) {
+      if (fading) paintBands(ctx, fading, w, dt, 1 - t)
+      paintBands(ctx, bands, w, dt, t)
+    } else {
+      fading = null
+      paintBands(ctx, bands, w, dt, 1)
     }
     // 主题色遮罩：把照片压回背景，卡片与文字才是主角
     const key = `${w}x${h}|${f.palette.canvas}`

@@ -12,6 +12,7 @@ import AppSwitch from '@/components/ui/AppSwitch.vue'
 import AppWindowControls from '@/components/ui/AppWindowControls.vue'
 import BootScreen from '@/components/BootScreen.vue'
 import FontPickerDialog from '@/components/FontPickerDialog.vue'
+import LibraryLayoutPanel from '@/components/LibraryLayoutPanel.vue'
 import StorageReport from '@/components/StorageReport.vue'
 import WatermarkStorage from '@/components/WatermarkStorage.vue'
 import LogoMark from '@/components/brand/LogoMark.vue'
@@ -35,13 +36,6 @@ import {
   BOOT_DURATION_MAX,
   BOOT_DURATION_MIN,
   BOOT_STYLE_CHOICES,
-  LIBRARY_BAR_LAYOUTS,
-  LIBRARY_COLUMNS_DEFAULT,
-  LIBRARY_COLUMNS_MAX,
-  LIBRARY_COLUMNS_MIN,
-  LIBRARY_THUMB_DEFAULT,
-  LIBRARY_THUMB_MAX,
-  LIBRARY_THUMB_MIN,
   PREVIEW_CUSTOM_MAX,
   PREVIEW_CUSTOM_MIN,
   PREVIEW_QUALITIES,
@@ -52,7 +46,6 @@ import {
   useSettingsStore,
   type BootStyle,
   type BootStyleChoice,
-  type LibraryBarLayout,
   type PreviewQuality,
   type ThemeDef,
   type ThemeMode,
@@ -195,22 +188,6 @@ const defaultZoomModel = computed({
 const panMarginModel = computed({
   get: () => Math.round(settings.panMargin),
   set: (v: number) => (settings.panMargin = Math.round(v)),
-})
-
-const libraryBarModel = computed({
-  get: () => settings.libraryBar,
-  set: (v: string) => (settings.libraryBar = v as LibraryBarLayout),
-})
-
-/** 照片列表栏缩略图边长：底部与侧边两种形态共用 */
-const libraryThumbModel = computed({
-  get: () => settings.libraryThumbSize,
-  set: (v: number) => (settings.libraryThumbSize = Math.round(v)),
-})
-
-const libraryColumnsModel = computed({
-  get: () => settings.libraryColumns,
-  set: (v: number) => (settings.libraryColumns = Math.round(v)),
 })
 
 const hasCustomFont = computed(() => !!settings.fontFamily)
@@ -598,32 +575,8 @@ const oobeConfirm = ref(false)
           <div class="text">
             <span class="label">{{ t('照片列表栏') }}<SettingInfo :tip="t('底部是预览下方的单行横条；侧边是与操作面板同款的悬浮卡片，按住标题栏拖动可换边，拖到与操作面板同侧时两者自动互换')" /></span>
           </div>
-          <AppSegment
-            v-model="libraryBarModel"
-            :options="LIBRARY_BAR_LAYOUTS.map((l) => ({ value: l.value, label: t(l.label) }))"
-          />
-          <AppSlider
-            v-model="libraryThumbModel"
-            :min="LIBRARY_THUMB_MIN"
-            :max="LIBRARY_THUMB_MAX"
-            :step="2"
-            :label="t('缩略图大小')"
-            :format="(v) => `${v} px`"
-            :default="LIBRARY_THUMB_DEFAULT"
-            @reset="settings.libraryThumbSize = LIBRARY_THUMB_DEFAULT"
-          />
-          <!-- 列数只对侧边形态有意义：底部始终是单行 -->
-          <AppSlider
-            v-if="settings.libraryBar === 'side'"
-            v-model="libraryColumnsModel"
-            :min="LIBRARY_COLUMNS_MIN"
-            :max="LIBRARY_COLUMNS_MAX"
-            :step="1"
-            :label="t('列数')"
-            :format="(v) => t('{0} 列', v)"
-            :default="LIBRARY_COLUMNS_DEFAULT"
-            @reset="settings.libraryColumns = LIBRARY_COLUMNS_DEFAULT"
-          />
+          <!-- 与列表栏自己的布局浮层共用同一面板，两处调的是同一组设置 -->
+          <LibraryLayoutPanel />
         </div>
         <div class="row col">
           <div class="text">
@@ -718,10 +671,6 @@ const oobeConfirm = ref(false)
               <LoaderCircle v-if="updateState === 'checking'" :size="13" class="spin" />
               <Download v-else :size="13" />{{ t('检查更新') }}
             </AppButton>
-            <!-- 全部版本：可就地更新或降级（降级在弹窗内有二次确认） -->
-            <AppButton size="sm" variant="ghost" @click="updater.openVersionList">
-              <History :size="13" />{{ t('版本列表…') }}
-            </AppButton>
             <!-- 检查到新版本后弹窗已自动弹出；此按钮是切走页面后的重开入口 -->
             <AppButton
               v-if="updateInfo"
@@ -732,6 +681,17 @@ const oobeConfirm = ref(false)
               {{ t('查看更新…') }}
             </AppButton>
           </div>
+        </div>
+        <!-- 版本列表单独成行：可就地更新或降级（降级在弹窗内有二次确认），
+             与「检查更新」是两条独立的路径 -->
+        <div class="row">
+          <div class="text">
+            <span class="label">{{ t('历史版本') }}</span>
+            <p class="desc">{{ t('查看全部已发布版本，可就地更新或降级') }}</p>
+          </div>
+          <AppButton size="sm" variant="ghost" @click="updater.openVersionList">
+            <History :size="13" />{{ t('版本列表…') }}
+          </AppButton>
         </div>
         <div class="row">
           <div class="text">
@@ -975,7 +935,7 @@ const oobeConfirm = ref(false)
   align-items: stretch;
   gap: 8px;
 }
-/* 版本行操作多（检查 / 版本列表 / 查看更新 + 状态摘要）：窄窗允许整体换行，
+/* 版本行操作多（检查 / 查看更新 + 状态摘要）：窄窗允许整体换行，
    按钮组贴右，不在手机上挤出横向溢出 */
 .row.wrap {
   flex-wrap: wrap;

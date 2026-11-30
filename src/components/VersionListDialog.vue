@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ChevronDown, LoaderCircle } from 'lucide-vue-next'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import AppSegment from '@/components/ui/AppSegment.vue'
 import { compareVersions, type ReleaseEntry } from '@/core/updater'
 import { APP_VERSION } from '@/core/version'
 import { isCapacitor } from '@/core/platform'
@@ -11,7 +12,8 @@ import { useUpdaterStore } from '@/stores/updater'
 
 /**
  * 版本列表：关于页「版本列表…」的落点。列出 GitHub Releases 的全部版本
- * （含预发布），每个版本可就地更新或降级，点行展开该版本的发布说明。
+ * （含预发布），可按「全部 / 正式版 / 测试版」筛选；每个版本可就地更新或
+ * 降级，点行展开该版本的发布说明。
  * 降级是覆盖安装且不可自动回滚——必须在行内读到一个明确的警告并二次确认，
  * 不能只靠按钮文案暗示。选中版本后关闭本弹窗，交给全局更新弹窗走同一套
  * 下载 / 暂停 / 读秒安装流程。
@@ -31,7 +33,7 @@ interface Row {
 
 const lastReleased = computed(() => updater.releases[0]?.version ?? '')
 
-const rows = computed<Row[]>(() =>
+const allRows = computed<Row[]>(() =>
   updater.releases.map((entry) => ({
     entry,
     version: entry.version,
@@ -39,6 +41,35 @@ const rows = computed<Row[]>(() =>
     notes: entry.notes,
     date: formatDate(entry.publishedAt),
   })),
+)
+
+/* ---------- 类型筛选：全部 / 正式版 / 测试版（以 Release 的预发布标记为准） ---------- */
+
+type ReleaseFilter = 'all' | 'stable' | 'beta'
+
+const RELEASE_FILTERS: { value: ReleaseFilter; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'stable', label: '正式版' },
+  { value: 'beta', label: '测试版' },
+]
+
+const filter = ref<ReleaseFilter>('all')
+const filterModel = computed({
+  get: () => filter.value,
+  set: (v: string) => (filter.value = v as ReleaseFilter),
+})
+
+const rows = computed<Row[]>(() => {
+  if (filter.value === 'all') return allRows.value
+  const wantPrerelease = filter.value === 'beta'
+  return allRows.value.filter((row) => row.entry.prerelease === wantPrerelease)
+})
+
+/** 计数：全部时是「已发布版本」总数，筛选后是这一类的数量 */
+const countText = computed(() =>
+  filter.value === 'all'
+    ? t('{0} 个已发布版本', allRows.value.length)
+    : t('{0} 个版本', rows.value.length),
 )
 
 function formatDate(iso: string | null): string {
@@ -74,13 +105,14 @@ async function confirmDowngrade(row: Row): Promise<void> {
   await updater.selectRelease(row.entry)
 }
 
-/** 关闭时清掉确认态：下次打开不应带着上一次的红色警告 */
+/** 关闭时清掉确认态与筛选：下次打开回到完整列表，也不带着上一次的红色警告 */
 watch(
   () => updater.versionListOpen,
   (open) => {
     if (!open) {
       confirming.value = null
       expanded.value = null
+      filter.value = 'all'
     }
   },
 )
@@ -95,7 +127,12 @@ watch(
   >
     <div class="lede">
       <span>{{ t('当前 v{0}', APP_VERSION) }}</span>
-      <span v-if="rows.length" class="count">{{ t('{0} 个已发布版本', rows.length) }}</span>
+      <span v-if="allRows.length" class="count">{{ countText }}</span>
+    </div>
+
+    <!-- 类型筛选：正式版 = 普通 Release，测试版 = 预发布 -->
+    <div v-if="allRows.length" class="filter">
+      <AppSegment v-model="filterModel" small :options="RELEASE_FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))" />
     </div>
 
     <div v-if="updater.releasesState === 'loading' || updater.releasesState === 'idle'" class="state">
@@ -107,7 +144,9 @@ watch(
       <AppButton size="sm" @click="updater.loadReleases(true)">{{ t('重试') }}</AppButton>
     </div>
 
-    <div v-else-if="!rows.length" class="state">{{ t('暂无已发布版本。') }}</div>
+    <div v-else-if="!allRows.length" class="state">{{ t('暂无已发布版本。') }}</div>
+
+    <div v-else-if="!rows.length" class="state">{{ t('没有这一类型的版本。') }}</div>
 
     <ul v-else class="list">
       <li v-for="row in rows" :key="row.version" class="item" :class="{ current: row.cmp === 0 }">
@@ -185,6 +224,11 @@ watch(
 }
 .count {
   color: var(--text-3);
+}
+
+/* 类型筛选：列表上方单独一行，靠左与版本号对齐 */
+.filter {
+  margin: 0 0 10px;
 }
 
 .state {

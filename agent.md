@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta15**（2026-11-30）。
+**2.0.0-beta16**（2026-11-30）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -18,10 +18,10 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文）、`messages/{en,ja,ko}/<域>.ts`（按域拆分的三语词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量/照片墙抽样 `wallPhotos`）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
-| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态）、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
+| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
@@ -38,6 +38,7 @@
    （与 ⋯ 下拉同源）；**占用体积显示**（`refreshStats` 异步扫描，设置可关）；
    工作项目卡片支持**缩略图 / 纯净**两种样式与**布局（固定列数 / 自适应）/
    列数 / 卡片最小宽度 / 高度 / 圆角**设置；**框选可在页面任意位置起框**
+   （卡片外的整页留白也算）；多选选中的卡片带**置顶强调色描边**
 2. **批量导入**：拖入/整文件夹递归/图片链接导入；JPG/PNG 按文件头魔数
    识别；EXIF 摘要提取；「复制 / 链接」两种入库方式可在同一项目共存
    （链接方式带 SHA-256 识别码；失联重定位支持单张选文件与按文件夹
@@ -52,13 +53,18 @@
    （描述文件 `albumark-watermark.json` + 水印数据 `watermark.json` + `assets/`），
    卡片右下角常驻导出按钮、编辑页头也有显式入口；**模板库可建文件夹分类**
    （内置模板也能归类，只记归属），**多选 / 框选后可批量移到文件夹或删除**
-   （内置不可删）；选中水印显示**四角缩放 / 顶部旋转手柄**
+   （内置不可删，框选在整片模板库里都能起框，选中卡片带置顶描边）；
+   **自建模板可编辑署名 / 说明并替换卡片封面**（封面压成长边 480px 的 JPEG，
+   可恢复自动生成；三项随模板保存与 zip 导出导入一起走，内置模板只读）；
+   选中水印显示**四角缩放 / 顶部旋转手柄**
 4. **快速辑录 + 预览画布**：Worker 分层渲染、切图保持缩放、方向键切图、
    自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`，选中水印时顶部
    带水印快捷指令组）、性能档位；左下角**缩放药丸左右带加减按钮**（按
-   `ZOOM_STEPS` 档位逐级缩放，到达上下限禁用对应一侧），中间数值弹预设菜单；
+   `ZOOM_STEPS` 档位逐级缩放，到达上下限禁用对应一侧），中间数值弹预设菜单
+   （数值平时居中，悬停时左移半个箭头位宽给箭头让位，药丸总宽不变）；
    **左键框选水印 / 整组拖动 / 空格+左键平移**（见下方「画布手势」）；
-   **照片列表栏**可选底部横条或侧边悬浮卡片（见下方「照片列表栏」）；
+   **照片列表栏**可选底部横条或侧边悬浮卡片，栏内自带布局浮层
+   （见下方「照片列表栏」）；
    水印 / 边框 / 背景照片几何按「原图尺度」换算，缩放补渲不改变构图
    （详见下方几何约定）；进出裁剪页保持缩放与位置；失联照片渲染区占位
    （`PreviewCanvas.vue` 的 missing-view，relink 事件由 App.vue 的
@@ -74,7 +80,9 @@
    **平移安全区**（0–200 px，任何缩放下都可把照片拖离原位这么远，0 为最多贴边）·
    **最小缩放**（滚轮 / 双指能缩到的最小比例，30–100%）· 预览质量 ·
    **照片列表栏**（底部 / 侧边二选一；侧边为可拖动换边、可收起的悬浮卡片，
-   与操作面板永不同侧，同侧时自动互换；缩略图大小两种形态共用、列数仅侧边）·
+   与操作面板永不同侧，同侧时自动互换；缩略图大小两种形态共用、列数仅侧边；
+   **按原画幅显示** / **标注画幅比** / **状态图标大小**；列表栏内与设置页共用
+   同一布局面板）·
    **工作区背景**（跟随主题 / 纯色 / 渐变 / 三种 canvas 动效 + 不透明度 + 帧率）·
    **工作项目卡片**（缩略图 / 纯净样式；布局固定列数 / 自适应；列数 /
    卡片最小宽度 / 高度 / 圆角；同一面板也挂在工作项目页头）·
@@ -87,8 +95,9 @@
    引导页）· 自动更新（stable/beta 渠道，GitHub Releases
    检查 + 下载 + 暂停续传 + 速度显示 + 代理线路切换测速；检查到新版本自动弹出
    更新弹窗，集中展示更新日志与下载进度，下载中切走设置页在后台继续）；
-   **版本列表**（`VersionListDialog.vue`）列出全部 Release（含预发布），可就地
-   更新或降级，降级在行内二次确认并强警告不可回滚。侧边栏「水印」分组
+   **版本列表**（`VersionListDialog.vue`）列出全部 Release（含预发布），
+   可按**全部 / 正式版 / 测试版**筛选，就地更新或降级，降级在行内二次确认并
+   强警告不可回滚；关于页的入口单独一行（「历史版本」）。侧边栏「水印」分组
    （原「水印与导入」）管理水印吸附与 EXIF 缺失提醒
 
 ## 工作约定（重要）
@@ -96,7 +105,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta15 = versionCode 30，每版 +1）。
+  （versionName + versionCode；2.0.0-beta16 = versionCode 31，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -124,7 +133,8 @@
 - **版本列表数据源**：`listReleases()` 优先 GitHub REST（一次取全，含资产），
   失败退回 `releases.atom`（仅最近十条）；选中版本用 `releaseToUpdateInfo()`
   解析资产，下载安装仍走 `downloadUpdate` / `installStagedUpdate`——降级
-  只是多一层确认与警告，不要另写安装链路
+  只是多一层确认与警告，不要另写安装链路。版本列表的「全部 / 正式版 / 测试版」
+  三段筛选按 `entry.prerelease` 过滤（正式版 = 非预发布），关闭弹窗时重置为「全部」
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
@@ -163,10 +173,14 @@
   「水平 / 垂直居中」走 `PreviewCanvas` 暴露的 `centerSelected(axis)`
 - **水印模板 zip 文件**：`core/watermarkFile.ts`——单个普通 `.zip`，内含
   `albumark-watermark.json`（描述文件，导入识别的唯一依据：format / version /
-  name / createdAt / data / assets）、`watermark.json`（水印数据 layers）与
-  `assets/` 原始图片 / SVG。打包 / 解析必须经 `sanitize` 类校验（路径不以
+  name / createdAt / author / description / thumbnail / data / assets）、
+  `watermark.json`（水印数据 layers）、`assets/` 原始图片 / SVG，以及可选的
+  `thumbnail.jpg`（自选封面，有才带）。打包 / 解析必须经 `sanitize` 类校验（路径不以
   assets/ 开头、含 ..、解压总量上限）；导入只认描述文件，**不再读取 `.amwm`
-  或裸 manifest.json**。导入走 `templates.importTemplate`，会重映射素材 id
+  或裸 manifest.json**。`author` / `description` / `thumbnail` 是后加的**可选字段、
+  不提版本号**：旧版 App 导入会忽略，新版导入旧模板按缺省处理；封面路径过
+  `isSafeDataFile`、单文件超 4MB 或缺失时**静默忽略**（封面不能拖累整个导入）。
+  导入走 `templates.importTemplate`，会重映射素材 id
   （全局素材表按 id 共用，同名不同内容会互相顶掉），卡片体积直接用打包字节数
 - **模板库文件夹与多选**：存档是 `albumark.templates.v3 =
   { templates, folders, builtinFolder }`（v2 数组自动迁移；**v3 写成功后才删
@@ -174,8 +188,12 @@
   里记 `模板 id → 文件夹 id`；判断是否内置用 **id 前缀 `builtin-`**
   （`folderOf` 不重建整份内置清单）。删文件夹只清归属，模板回根目录。
   `TemplateManager.vue` 的多选 / 框选复用 `core/rubberband.ts`
-  （卡片带 `data-tpl-id`，宿主是 `.board`）；批量删除只处理非内置模板，
-  全为内置时删除按钮禁用
+  （卡片带 `data-tpl-id`，**宿主是 `.tmanage` 根节点**——工具条旁的留白也能起框）；
+  批量删除只处理非内置模板，全为内置时删除按钮禁用。
+  **模板元信息（署名 / 说明 / 封面）走 `templates.setInfo(id, {...})`**：
+  名称与元信息一次写回、空串不落盘（`undefined`），封面传 `null` 即恢复自动生成；
+  写前过 `overLimit`，超限返回 false 由调用方提示。卡片有 `thumbnail` 时用
+  `<img>` 取代 `<canvas>`，`renderAll` 只画没有封面的卡片
 - **界面国际化**：文案以中文原文为键，缺翻译自动回落，绝不出现裸键名。
   组件里 `import { useI18n } from '@/i18n'; const { t } = useI18n()`，模板
   `{{ t('中文') }}`；store/core 用 `import { t } from '@/i18n'`。带变量写成
@@ -187,7 +205,8 @@
   中文，渲染处再 `t(label)`
 - **两级页过渡的实现要点**（`WorkspacePage.vue` 的 `wsp-push`/`wsp-pop`）：
   离场页 absolute 化依赖 `.card.grow.subpage.wsp-*-leave-active` 的
-  高优先级选择器——卡片自身的 `relative` 是框选覆盖层的定位基准，勿删；
+  高优先级选择器——卡片自身的 `relative` 优先级更高，勿删（框选覆盖层已改挂
+  页面根节点，`relative` 是为这条提权选择器保留的）；
   容器高度过渡钩子挂在 `enter`（Vue Transition 先卸后插，`before-leave`
   时新页还不在 DOM）；位移幅度不得超过 `.ws-page` 的 24px padding
   （transform 溢出会计入滚动区域）；**切换工作目录必须先 `await ws.useDir`
@@ -257,9 +276,14 @@
   为 `repeat(auto-fill, minmax(min(100%, Npx), 1fr))`，且项目页容器放宽到
   1240px（`.projects-wrap.wide`）——容器原封顶 860px，不放宽则窗口变大列数
   不变。卡片是 `minHeight` 不是固定高度（文字贴左下后内容多时整行一起变高）；
-  **`.prj-wash` 必须是轴对齐的「自底向上 + 自左向右」两层渐变**，不能用固定
-  角度的对角渐变（等值线恒为 45°，宽卡片上会盖住底边左半段，表现为卡片底部
-  有缝隙）；首图是 `<img>` + `@load` 打 `loaded` 类后播 `cover-in` 淡入
+  **`.prj-wash` 是轴对齐的单层「自底向上」渐变**（底边整条实色、约 150px 处渐隐），
+  照片保持原亮度——不要再叠横向或对角渐变（横图会被压暗、对角等值线恒为 45°
+  还会盖住底边）。**封面 `.prj-cover` 四边各溢出 1px** 并由卡片圆角裁切：
+  合成层边界按设备像素取整后会与布局差出零点几像素，不溢出的话「返回目录页
+  再进入」时底边露缝（`.prj-wash` 同理向底边溢出 1px）；封面稳定态不带 `scale`。
+  首图是 `<img>` + `@load` 打 `loaded` 类后播 `cover-in` 淡入。
+  **选中描边必须画在最上层**（`.prj-card::after` + `opacity`），不能再用
+  `inset box-shadow`——封面与压暗层会把它整层盖住；模板库 `.tcard::after` 同构
 - **工作区背景**：`settings` 的 `bgPreset`（theme / solid / gradient / canvas）+
   `bgSolidColor` / `bgGradientFrom` / `bgGradientTo` / `bgGradientAngle` /
   `bgCanvasEffect`（ripple / photos / mark）/ `bgCanvasOpacity` / `bgCanvasFps`。
@@ -281,8 +305,18 @@
   `photosFx.setPhotos()`；条带重建是「标记过期 → 下一帧后台重建」，等待解码
   期间到达的新照片不会被旧结果覆盖（首启只显示一张的根因）。**纯净卡片样式下
   也要走 refreshWall**（`refreshStats` 里 `wantThumb` 只管首图缩略图）。
+  **替换条带必须交叉淡入**：`photos.ts` 的 `fade` / `fading` 状态机——新条带
+  就绪时把旧条带留在 `fading` 里，按 `dt` 推进 0.6 秒（`smooth` 缓动），
+  旧条带画 `1 − t`、新条带画 `t`，走完才丢弃旧的；没有旧条带（首次从空到有）
+  同样从 0 淡入。`fade < 1` 期间又来了新照片时**直接换条带、沿当前进度继续**，
+  不重新淡一遍（照片逐张到位时不会长时间停在半透明）
 - **照片列表栏**：`settings.libraryBar`（bottom / side）二选一，
-  `libraryThumbSize`（44–140，两形态共用）、`libraryColumns`（1–6，仅 side）。
+  `libraryThumbSize`（44–140，两形态共用）、`libraryColumns`（1–6，仅 side），
+  外加 `libraryNativeRatio`（按原画幅显示）/ `libraryRatioLabel`（标注画幅比）/
+  `libraryBadgeSize`（角标边长 12–22）。**布局面板只有一份**
+  （`LibraryLayoutPanel.vue`，仿 `ProjectCardLayoutPanel`），设置页「预览」与
+  列表栏自带的 `AppPopover` 共用——栏内入口底部形态在底栏、侧边形态在标题栏
+  （标题栏的按钮外层 `@pointerdown.stop`，否则一点开浮层就开始跟拖动手势）。
   窄屏 ≤900px 一律按底部渲染（没有侧边空间）。**DOM 结构**：`LibraryStrip`
   是 `.view-main` 的列子元素（`.workspace` 的兄弟），侧边形态靠 `position:
   absolute` + 内联 `width` / `transform`（来自 App 的 `libraryStyle`）浮在工作区
@@ -290,6 +324,12 @@
   在挂载期解析不到会原地渲染，`height:100%` 会把 `.workspace` 挤成 0 高。
   **卡片外框与收起动画在内层 `.card`**，根节点只承担定位与拖动位移（两者都用
   transform，必须分层，否则拖动与收起互相覆盖）。
+  **缩略图角标全部由 `--badge`（CSS 变量）驱动**：图标组件的 `size` 只接受数字
+  （写 `size="1em"` 会 ts 报错），实际尺寸用 `.pick svg` 等选择器覆盖成 `1em`，
+  跟随各角标自己的字号；`.flag` 的横排位置按 `calc(3px + i * (var(--badge) + 2px))`。
+  原画幅只改 `object-fit: contain`，格子尺寸不变（底部横条高度不能随照片比例变）；
+  比例标注用 `core/aspect.ts` 的 `aspectLabel(croppedSize(...))`（含裁剪与旋转）。
+  侧边栏 `container-type: inline-size` + `@container (max-width: 150px)` 隐藏标题文字
 - **一块面板拖到另一侧就互换**：`core/dockdrag.ts` 的 `useDockDrag` 是唯一
   实现（操作面板与侧边照片栏各一份）。`App.vue` 的 `onSettle` 维护不变量：
   **两块面板永不同侧**，谁被拖到对方那一侧，对方 `relocate(other(side))` 平滑
@@ -305,9 +345,11 @@
   `clampPanAxis` 的 margin = `settings.panMargin`，**max = max(0, overflow) +
   margin**：任何缩放下都能推 margin 这么远；margin 为 0 且未超出视口时才锁定。
 - **框选（rubber band）**：唯一实现在 `core/rubberband.ts` 的 `useRubberBand`
-  ——工作区两页与模板库共用。起点是宿主**整页**而不是列表空白（标题下、
-  搜索框旁、卡片上方都能起框）；按下后位移超过 4px 才成框，未成框则 click
+  ——工作区两页与模板库共用。**宿主是整页 / 整片模板库**（`WorkspacePage` 传
+  `host: () => pageEl`，模板库传 `rootEl`），选框与 `@pointerdown` 都挂在根节点上
+  ——挂在卡片容器里时，卡片外的留白起不了框。位移超过 4px 才成框，未成框则 click
   原样放行（保证原地按下仍是点选），成框后在 capture 阶段吞掉随后的 click。
+  按钮 / 输入框由 `INTERACTIVE` 排除；对话框与下拉都 Teleport 到 body，不会冒泡到宿主。
   触屏不框选（拖动是滚动）。手势中途滚动、切页、退出多选都会作废
 - **工作室测试画幅**：`WatermarkStudio` 的 `testW/H` 决定样张与 `wmSpace`
   （照片区域）；源样张按横 / 竖选择后用 cover 裁切，缓存按尺寸保留最近 5 份
@@ -318,13 +360,16 @@
   （50% 就是 50%，不会被 100% 的最小缩放顶回）；`minZoom` 只由
   `settings.minZoom` 计算，双击复位目标是 1（适应窗口），不是 minZoom。
   药丸加减按 `ZOOM_STEPS`（0.3 / 0.5 / 0.75 / 1 / 1.25 / 1.5 / 2 / 2.5 /
-  3 / 4 / 6 / 8 / 12）取相邻档，以视图中心为锚
+  3 / 4 / 6 / 8 / 12）取相邻档，以视图中心为锚。**药丸的箭头不占布局位**：
+  `.zoom-caret` 绝对定位在徽章右侧，徽章 `min-width` 补回 `--caret-w`（箭头自身 +
+  间距）使药丸总宽恒定；数值默认居中（`justify-content: center`），悬停 / 展开时
+  `translateX(calc(var(--caret-w) / -2))` 左移半个箭头宽让位
 - **设置持久化**：`persist` 在防抖定时器里执行，读不到响应式依赖——
   `stores/settings.ts` 把待落盘字段收进 `persisted` computed，`watchEffect`
   同步读它一次来建立依赖。**新增设置字段必须同时加进 `persisted`**，
   否则它改了不会落盘（曾因此丢失除语言 / 主题 / 字体 / 字号外的全部设置）。
-  beta15 新增的 `bgCanvasFps` / `libraryBar` / `libraryThumbSize` /
-  `libraryColumns` 已加入
+  beta15 的 `bgCanvasFps` / `libraryBar` / `libraryThumbSize` / `libraryColumns`
+  与 beta16 的 `libraryNativeRatio` / `libraryRatioLabel` / `libraryBadgeSize` 已加入
 - **模板缩略图的并发约束**：`core/sample.ts` 的 `renderTemplateThumb` 必须
   **先把异步资源（样张位图、素材位图）全部备齐**，再量画布、`setTransform`
   → `translate` → `scale` → 绘制（中间不能再有 await）。否则同一画布上的

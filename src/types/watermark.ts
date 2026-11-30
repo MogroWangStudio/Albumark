@@ -190,6 +190,12 @@ export interface WatermarkTemplate {
   builtin?: boolean
   createdAt?: number
   updatedAt?: number
+  /** 署名（作者 / 工作室），随模板保存与导出 */
+  author?: string
+  /** 说明：这个模板的用途与用法 */
+  description?: string
+  /** 自选的卡片封面（JPEG data URL）；缺省 = 按图层自动渲染缩略图 */
+  thumbnail?: string
   layers: WatermarkLayer[]
   assets: SerializedAsset[]
 }

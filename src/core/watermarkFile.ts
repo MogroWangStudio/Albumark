@@ -10,28 +10,33 @@ import { migrateLayer } from '@/types/watermark'
  *   albumark-watermark.json  描述文件（导入时唯一识别依据）
  *   watermark.json           水印数据（图层 JSON）
  *   assets/0.png …           原始图片 / SVG 素材
+ *   thumbnail.jpg            自选的卡片封面（有才带）
  *
  * 描述文件：
  *   { format:'albumark-watermark', kind:'watermark-template', version:2,
- *     name, createdAt, data:'watermark.json',
- *     assets:[{ id, name, file, mime, aspect }] }
+ *     name, createdAt, author, description, data:'watermark.json',
+ *     thumbnail:'thumbnail.jpg', assets:[{ id, name, file, mime, aspect }] }
  * 水印数据：
  *   { format:'albumark-watermark-data', version:1, layers:[…] }
  *
  * 导入只认描述文件里的 format：缺少 / 不匹配即拒绝，不再读取旧版 `.amwm`
- * 或裸 manifest.json。
+ * 或裸 manifest.json。author / description / thumbnail 是后加的可选字段：
+ * 版本号不变——旧版 App 导入会忽略它们，新版导入旧模板则按缺省处理。
  */
 
 export const TEMPLATE_EXT = '.zip'
 export const TEMPLATE_MIME = 'application/zip'
 const DESCRIPTOR_FILE = 'albumark-watermark.json'
 const DEFAULT_DATA_FILE = 'watermark.json'
+const THUMBNAIL_FILE = 'thumbnail'
 const FORMAT = 'albumark-watermark'
 const DATA_FORMAT = 'albumark-watermark-data'
 const VERSION = 2
 const DATA_VERSION = 1
 /** 解压后的总字节上限：防压缩炸弹 */
 const MAX_UNPACKED = 96 * 1024 * 1024
+/** 自选封面的单文件上限：超过就不是封面该有的体积，导入时直接忽略 */
+const MAX_THUMBNAIL = 4 * 1024 * 1024
 
 interface ManifestAsset {
   id: string
@@ -47,6 +52,12 @@ interface Descriptor {
   version: number
   name: string
   createdAt?: number
+  /** 署名（可选） */
+  author?: string
+  /** 说明（可选） */
+  description?: string
+  /** 自选封面在 zip 内的文件名（可选）；缺省 = 导入后按图层自动生成 */
+  thumbnail?: string
   data: string
   assets: ManifestAsset[]
 }
@@ -64,6 +75,12 @@ function extForMime(mime: string, name: string): string {
   if (mime.includes('webp')) return 'webp'
   const hit = name.toLowerCase().match(/\.(svg|png|jpg|jpeg|webp)$/)
   return hit ? hit[1].replace('jpeg', 'jpg') : 'bin'
+}
+
+/** zip 内封面文件的 MIME：按扩展名推断，认不出来的一律当 JPEG */
+function mimeForFile(file: string): string {
+  const ext = file.toLowerCase().split('.').pop()
+  return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
 }
 
 /** dataURL → 原始字节（同步，导出时避免额外异步等待） */
@@ -119,8 +136,17 @@ export function packWatermarkTemplate(tpl: WatermarkTemplate): Uint8Array {
     version: VERSION,
     name: tpl.name,
     createdAt: tpl.createdAt,
+    author: tpl.author,
+    description: tpl.description,
     data: DEFAULT_DATA_FILE,
     assets,
+  }
+  // 自选封面：data URL 还原成原始字节放进 zip，扩展名跟随实际格式
+  if (tpl.thumbnail) {
+    const cover = dataUrlBytes(tpl.thumbnail)
+    const file = `${THUMBNAIL_FILE}.${extForMime(cover.mime, '')}`
+    files[file] = cover.bytes
+    descriptor.thumbnail = file
   }
   files[DESCRIPTOR_FILE] = strToU8(JSON.stringify(descriptor, null, 2))
   files[DEFAULT_DATA_FILE] = strToU8(JSON.stringify(data, null, 2))
@@ -220,10 +246,22 @@ export function unpackWatermarkTemplate(bytes: Uint8Array): WatermarkTemplate {
       aspect: Number.isFinite(a.aspect) && a.aspect > 0 ? a.aspect : 1,
     })
   }
+  // 自选封面：锦上添花的东西，路径不安全、文件缺失或体积异常都直接忽略，
+  // 不让整个模板因此导入失败
+  let thumbnail: string | undefined
+  if (typeof descriptor.thumbnail === 'string' && isSafeDataFile(descriptor.thumbnail)) {
+    const data = zip[descriptor.thumbnail]
+    if (data && data.byteLength <= MAX_THUMBNAIL) {
+      thumbnail = bytesDataUrl(data, mimeForFile(descriptor.thumbnail))
+    }
+  }
   return {
     id: 'imported',
     name: typeof descriptor.name === 'string' ? descriptor.name : t('未命名模板'),
     createdAt: descriptor.createdAt,
+    author: typeof descriptor.author === 'string' ? descriptor.author : undefined,
+    description: typeof descriptor.description === 'string' ? descriptor.description : undefined,
+    thumbnail,
     layers: dataFile.layers.map((l) => migrateLayer(l)),
     assets,
   }
