@@ -21,6 +21,7 @@ import {
   type CropRect,
 } from '@/types/adjust'
 import { hitTest, layerAnchor, layerPivot, measureLayer } from '@/core/layout'
+import { wmUnit } from '@/core/wmUnits'
 import { drawLayers, type AssetMap } from '@/core/draw'
 import {
   backgroundAspect,
@@ -164,15 +165,10 @@ let srcId: string | null = null
 let resultBmp: ImageBitmap | null = null
 /** resultBmp/resultMap 所属的照片：与 active 不一致时交互手势必须停用 */
 let resultId: string | null = null
-/** 照片（不含边框环带）在 resultBmp 中的几何：背景水印的主线程组合用。
- *  nativeW/H 是这张位图对应的「原图尺度」照片尺寸（裁剪后、未缩放），
- *  水印 / 背景偏移与圆角的换算以它为基准，不随预览渲染分辨率变化。 */
+/** 照片（不含边框环带）在 resultBmp 中的几何：背景水印的主线程组合用 */
 const resultPhoto = reactive({
   offset: { x: 0, y: 0 },
   size: { w: 0, h: 0 },
-  nativeW: 0,
-  nativeH: 0,
-  renderScale: 1,
 })
 /** 背景水印组合布局：照片矩形在画布（resultMap 坐标系）中的位置，拖动照片手势用 */
 let bgLayout: BgFrameLayout | null = null
@@ -188,6 +184,8 @@ let ro: ResizeObserver | null = null
 const assetBmps: AssetMap = new Map()
 
 const active = computed(() => images.active)
+/** 当前照片的原文件还没读入（安卓大图从磁盘流式读取需要时间）：居中加载动画 */
+const activeLoading = computed(() => !!active.value && !active.value.blob && !active.value.missing)
 /** 当前照片源文件失联：底图渲染不出内容，占位视图说明原因并给重定位入口 */
 const activeMissing = computed(() => active.value?.missing === true)
 const hasSelection = computed(() => !!wm.selectedId)
@@ -352,17 +350,17 @@ function applyPreset(v: number | 'fit'): void {
 function centerSelected(axis: 'x' | 'y'): void {
   const region = wmRect()
   const list = resolvedLayers()
-  const pxScale = overlayPxScale()
+  const unit = wmUnit(region.w, region.h)
   const ids = [...wm.selection]
   for (const id of ids) {
     const l = wm.editTarget().find((x) => x.id === id)
     if (!l || l.type === 'border' || l.type === 'background') continue
-    const a = layerAnchor(l, region.w, region.h, pxScale, list, measureContext())
+    const a = layerAnchor(l, region.w, region.h, list, measureContext())
     const mid = axis === 'x' ? region.w / 2 : region.h / 2
     const patch =
       axis === 'x'
-        ? { offsetX: Math.round((mid - a.x) / pxScale) }
-        : { offsetY: Math.round((mid - a.y) / pxScale) }
+        ? { offsetX: Math.round((mid - a.x) / unit) }
+        : { offsetY: Math.round((mid - a.y) / unit) }
     wm.update(id, patch)
   }
   scheduleOverlay()
@@ -590,9 +588,6 @@ function clearResult(): void {
   resultId = null
   resultPhoto.offset = { x: 0, y: 0 }
   resultPhoto.size = { w: 0, h: 0 }
-  resultPhoto.nativeW = 0
-  resultPhoto.nativeH = 0
-  resultPhoto.renderScale = 1
   bgLayout = null
   resultMap.w = 0
   resultMap.h = 0
@@ -636,15 +631,6 @@ async function renderBase(draft: boolean): Promise<void> {
       ? { x: 0, y: 0, w: 1, h: 1, rot: d?.rot, flipH: d?.flipH, flipV: d?.flipV }
       : adjust.cropOf(a.id)
     const crop = sel ? { ...sel } : undefined
-    // 本次输出的「原图尺度」照片尺寸（裁剪后、未缩放）：预览实际解码分辨率
-    // 往往低于原图，交给 Worker 的取样系数只到解码位图；水印 / 边框 / 背景
-    // 偏移要按原图基准换算，必须把解码降采样系数一起带过去（与导出一致）
-    const nativeSrc = cropSourceSize(a.width || 0, a.height || 0, d ?? adjust.cropOf(a.id))
-    const nativeW = nativeSrc.w * (sel?.w ?? 1)
-    const nativeH = nativeSrc.h * (sel?.h ?? 1)
-    const decodedLong = Math.max(bmp.width, bmp.height)
-    const nativeLong = Math.max(a.width || 0, a.height || 0)
-    const sourceScale = nativeLong > 0 ? Math.min(1, decodedLong / nativeLong) : 1
     // 边框与背景层由 Worker 处理（拍平为纯数据）：边框有背景时画环带、
     // 无背景时扩展画布；背景位图本身预览阶段由主线程组合。裁剪编辑时
     // 两者都不加，保持裁剪框坐标系
@@ -660,7 +646,6 @@ async function renderBase(draft: boolean): Promise<void> {
       adjust.snapshotFor(a.id),
       maxLong,
       crop,
-      sourceScale,
     )
     if (seq !== baseSeq) {
       // 已被更新的请求取代：本次输出作废，归还的源位图与输出位图都要释放，
@@ -676,9 +661,6 @@ async function renderBase(draft: boolean): Promise<void> {
     resultId = a.id
     resultPhoto.offset = { ...res.photoOffset }
     resultPhoto.size = { ...res.photoSize }
-    resultPhoto.nativeW = nativeW
-    resultPhoto.nativeH = nativeH
-    resultPhoto.renderScale = res.renderScale
     // 新几何（换照片 / 进出裁剪）可能让当前平移越界：按新画面夹紧一次
     hardClampPan()
     drawBase()
@@ -824,10 +806,7 @@ function drawBase(): void {
   if (canvas.height !== ch) canvas.height = ch
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  // 背景水印布局：画布尺寸与照片矩形由第一个可见背景层决定（与导出一致）。
-  // pxScale 用「原图尺度 → 本次输出」的稳定系数，而不是取值随缩放变化的
-  // 预览渲染缩放——否则每次补渲都会把照片偏移 / 圆角挪一点，导出也对不上
-  const pxScale = overlayPxScale()
+  // 背景水印布局：画布尺寸与照片矩形由第一个可见背景层决定（与导出一致）
   const bgList = adjust.cropMode ? [] : backgroundLayers()
   const layout =
     bgList.length > 0 && resultPhoto.size.w > 0 && resultPhoto.size.h > 0
@@ -836,7 +815,6 @@ function drawBase(): void {
           resultPhoto.size.w,
           resultPhoto.size.h,
           backgroundAspect(bgList[0], resultPhoto.size.w, resultPhoto.size.h),
-          pxScale,
         )
       : null
   const W = layout ? layout.frameW : bmp.width
@@ -873,7 +851,6 @@ function drawBase(): void {
       layout,
       bgList[0],
       borders,
-      pxScale,
     )
   } else {
     bgLayout = null
@@ -894,29 +871,6 @@ function drawBase(): void {
   resultMap.scale = scale
   resultMap.ox = ox
   resultMap.oy = oy
-}
-
-/**
- * 叠加层坐标系相对原图的像素折算：水印 offset 是原图尺度固定像素
- * （与边框宽度、背景偏移同一语义），绘制 / 命中 / 吸附 / 拖动写入必须
- * 全部经它换算，否则预览偏移会随渲染分辨率（缩放查看、窗口大小）漂移，
- * 导出也与所见不一致。
- *
- * 正常路径按「当前位图里的照片宽 ÷ 这张位图对应的原图照片宽」求，系数
- * 与预览解码分辨率无关，缩放前后完全一致；裁剪编辑的画布是「变换后全图」，
- * 用 resultMap 与旋转包围盒的原生尺寸求，同样不依赖低清草稿的尺寸。
- */
-function overlayPxScale(): number {
-  const a = active.value
-  if (adjust.cropMode) {
-    if (!a?.width || !a.height || !resultMap.w) return 1
-    const s = cropSourceSize(a.width, a.height, adjust.cropDraft ?? undefined)
-    return s.w > 0 ? resultMap.w / s.w : 1
-  }
-  if (resultPhoto.nativeW > 0 && resultPhoto.size.w > 0) {
-    return resultPhoto.size.w / resultPhoto.nativeW
-  }
-  return resultPhoto.renderScale || 1
 }
 
 /** 水印叠加层：主线程矢量绘制，拖动时只重绘这一层，不再经过 Worker。 */
@@ -942,7 +896,6 @@ function drawOverlay(): void {
   ctx.scale(scale, scale)
 
   const layers = resolvedLayers()
-  const pxScale = overlayPxScale()
   // 水印坐标系：背景水印存在时是照片区域，否则是整幅画面（含边框环带）
   const wmRect = bgLayout
     ? { x: bgLayout.photoX, y: bgLayout.photoY, w: bgLayout.photoW, h: bgLayout.photoH }
@@ -959,12 +912,12 @@ function drawOverlay(): void {
     ctx.rect(sx, sy, sw, sh)
     ctx.clip()
     ctx.translate(sx, sy)
-    drawLayers(ctx, sw, sh, layers, assetBmps, pxScale)
+    drawLayers(ctx, sw, sh, layers, assetBmps)
     ctx.restore()
   } else {
     ctx.save()
     ctx.translate(wmRect.x, wmRect.y)
-    drawLayers(ctx, wmRect.w, wmRect.h, layers, assetBmps, pxScale)
+    drawLayers(ctx, wmRect.w, wmRect.h, layers, assetBmps)
     ctx.restore()
   }
 
@@ -1007,7 +960,7 @@ function drawOverlay(): void {
         (l): l is TextLayer | ImageLayer =>
           l.id === sel.id && l.type !== 'border' && l.type !== 'background',
       ) ?? (sel as TextLayer | ImageLayer)
-    const a = layerAnchor(resolvedSel, wmRect.w, wmRect.h, overlayPxScale(), resolvedLayers(), measureContext())
+    const a = layerAnchor(resolvedSel, wmRect.w, wmRect.h, resolvedLayers(), measureContext())
     ctx.save()
     ctx.translate(wmRect.x, wmRect.y)
     ctx.strokeStyle = accentCss()
@@ -1076,7 +1029,7 @@ function drawGroupBoxes(ctx: CanvasRenderingContext2D, region: { x: number; y: n
   for (const l of list) {
     if (!sel.has(l.id) || l.id === primary) continue
     if (l.type === 'border' || l.type === 'background') continue
-    const b = measureLayer(l, region.w, region.h, measureContext(), overlayPxScale(), list)
+    const b = measureLayer(l, region.w, region.h, measureContext(), list)
     ctx.save()
     ctx.translate(b.cx, b.cy)
     ctx.rotate((b.rotation * Math.PI) / 180)
@@ -1199,7 +1152,6 @@ function updateSelRect(): void {
     rect.w,
     rect.h,
     measureContext(),
-    overlayPxScale(),
     resolvedLayers(),
   )
   const dpr = view.dpr || 1
@@ -1571,12 +1523,11 @@ function applySnap(cx: number, cy: number, excludeId: string): { cx: number; cy:
   const region = wmRect()
   const imgW = region.w
   const imgH = region.h
-  const pxScale = overlayPxScale()
   const xs: number[] = [imgW / 2, imgW * 0.04, imgW * 0.96]
   const ys: number[] = [imgH / 2, imgH * 0.04, imgH * 0.96]
   for (const l of resolvedLayers()) {
     if (l.id === excludeId || !l.visible || l.type === 'border' || l.type === 'background') continue
-    const c = layerPivot(l, imgW, imgH, pxScale, resolvedLayers(), measureContext())
+    const c = layerPivot(l, imgW, imgH, resolvedLayers(), measureContext())
     xs.push(c.x)
     ys.push(c.y)
   }
@@ -1902,14 +1853,14 @@ function onPointerDown(e: PointerEvent): void {
     const l = list[i]
     // 边框层覆盖全画布、无独立位置，只能从图层列表选中
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
-    const box = measureLayer(resolvedLayer(l), region.w, region.h, measureContext(), overlayPxScale(), list)
+    const box = measureLayer(resolvedLayer(l), region.w, region.h, measureContext(), list)
     if (hitTest(box, p.x, p.y)) {
       const sel = wm.selection
       // 命中已在选中集合里的层：整组拖动；否则单选它
       const group = sel.has(l.id) && sel.size > 1 ? [...sel] : [l.id]
       if (!sel.has(l.id) || sel.size === 1) wm.selectOnly(l.id)
       const starts = groupStarts(group)
-      const c = layerPivot(l, region.w, region.h, overlayPxScale(), list, measureContext())
+      const c = layerPivot(l, region.w, region.h, list, measureContext())
       dragSnap = { x: null, y: null }
       gesture = {
         type: 'layer',
@@ -1972,7 +1923,7 @@ function groupStarts(ids: string[]): { id: string; cx: number; cy: number }[] {
     const l = wm.editTarget().find((x) => x.id === id)
     if (!l || l.type === 'border' || l.type === 'background') continue
     if (l.anchorMode === 'layer' && l.anchorParentId && set.has(l.anchorParentId)) continue
-    const c = layerPivot(l, region.w, region.h, overlayPxScale(), list, measureContext())
+    const c = layerPivot(l, region.w, region.h, list, measureContext())
     out.push({ id, cx: c.x, cy: c.y })
   }
   return out
@@ -1989,7 +1940,7 @@ function marqueeHits(x0: number, y0: number, x1: number, y1: number): string[] {
   const out: string[] = []
   for (const l of list) {
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
-    const b = measureLayer(l, region.w, region.h, measureContext(), overlayPxScale(), list)
+    const b = measureLayer(l, region.w, region.h, measureContext(), list)
     // 用旋转后包围盒做粗判：斜置的图层也能被框到
     const rad = (b.rotation * Math.PI) / 180
     const hw = (Math.abs(b.w * Math.cos(rad)) + Math.abs(b.h * Math.sin(rad))) / 2
@@ -2085,18 +2036,19 @@ function onPointerMove(e: PointerEvent): void {
     // 整组拖动：所有成员按主拖动层同一位移写回（吸附只跟主层）
     const dx = cx - gesture.startCx
     const dy = cy - gesture.startCy
-    const pxScale = overlayPxScale()
+    // 设计像素 → 叠加层像素：与 measureLayer / 字号同一个基准
+    const unit = wmUnit(imgW, imgH)
     const layersList = resolvedLayers()
     for (const s of gesture.starts) {
       const layer = wm.editTarget().find((l) => l.id === s.id)
       if (!layer || layer.type === 'border' || layer.type === 'background') continue
-      const a = layerAnchor(layer, imgW, imgH, pxScale, layersList, measureContext())
-      // 定位点与位移都在叠加层坐标系：写入前折算回原图尺度的 offset。
-      // 拖动中保留浮点不取整——offset 折算系数 <1 时 round 的量化步长在屏幕上
+      const a = layerAnchor(layer, imgW, imgH, layersList, measureContext())
+      // 定位点与位移都在叠加层坐标系：写入前折算回设计像素（长边 1000 基准）。
+      // 拖动中保留浮点不取整——折算系数 <1 时 round 的量化步长在屏幕上
       // 放大且不均匀（1px、2px 交替），是拖动抖动的来源之一；松手时统一取整
       wm.update(s.id, {
-        offsetX: (s.cx + dx - a.x) / pxScale,
-        offsetY: (s.cy + dy - a.y) / pxScale,
+        offsetX: (s.cx + dx - a.x) / unit,
+        offsetY: (s.cy + dy - a.y) / unit,
       })
     }
     snapLines.value = snapped.lines.x !== undefined || snapped.lines.y !== undefined ? snapped.lines : null
@@ -2117,30 +2069,28 @@ function onPointerMove(e: PointerEvent): void {
 
   if (gesture.type === 'photo') {
     // 拖动照片在背景上的位置：主线程即时组合，Worker 不参与。
-    // bg.offsetX 是原图尺度像素：屏幕位移按取样系数折算；吸附与水印拖动
-    // 共用同一套磁滞（dragSnap），拖动中保持浮点、松手时统一取整
+    // bg.offsetX 按照片长边 1000 的设计像素存放：屏幕位移按同一基准折算；
+    // 吸附与水印拖动共用同一套磁滞（dragSnap），拖动中保持浮点、松手时取整
     if (!resultMap.w || !bgLayout) return
     const dpr = view.dpr || 1
     const cssPerImg = resultMap.scale / dpr
-    // 与原图尺度的偏移写入用同一个稳定系数：不能再用 resultPhoto.renderScale，
-    // 它只到解码位图，缩放后拖动会以不同步长落库（照片位置越拖越偏）
-    const pxScale = overlayPxScale()
-    let nx = gesture.startX + (e.clientX - gesture.startClient.x) / cssPerImg / pxScale
-    let ny = gesture.startY + (e.clientY - gesture.startClient.y) / cssPerImg / pxScale
+    const unit = wmUnit(resultPhoto.size.w, resultPhoto.size.h)
+    let nx = gesture.startX + (e.clientX - gesture.startClient.x) / cssPerImg / unit
+    let ny = gesture.startY + (e.clientY - gesture.startClient.y) / cssPerImg / unit
     if (settings.wmSnap) {
       const threshold = 8 / cssPerImg
       const leaveThreshold = (8 + SNAP_HYSTERESIS) / cssPerImg
       // 照片中心（未吸附）= 画布中线 + 当前 offset（绝对式）。不能用
       // bgLayout.photoX + 增量：photoX 已含上一帧 offset，再叠加增量会
       // 把吸附修正重复计入形成正反馈——吸附状态逐帧振荡（拖动抖动主因）
-      const cx = bgLayout.frameW / 2 + nx * pxScale
-      const cy = bgLayout.frameH / 2 + ny * pxScale
+      const cx = bgLayout.frameW / 2 + nx * unit
+      const cy = bgLayout.frameH / 2 + ny * unit
       const lines: { x?: number; y?: number } = {}
       // 磁滞：已吸附的轴先判断脱离（按手指真实位置），仍吸附则强制对齐
       if (dragSnap.x !== null) {
         if (Math.abs(cx - dragSnap.x) > leaveThreshold) dragSnap.x = null
         else {
-          nx += (dragSnap.x - cx) / pxScale
+          nx += (dragSnap.x - cx) / unit
           lines.x = dragSnap.x
         }
       }
@@ -2151,7 +2101,7 @@ function onPointerMove(e: PointerEvent): void {
           if (d < best) {
             best = d
             dragSnap.x = x
-            nx += (x - cx) / pxScale
+            nx += (x - cx) / unit
             lines.x = x
           }
         }
@@ -2159,7 +2109,7 @@ function onPointerMove(e: PointerEvent): void {
       if (dragSnap.y !== null) {
         if (Math.abs(cy - dragSnap.y) > leaveThreshold) dragSnap.y = null
         else {
-          ny += (dragSnap.y - cy) / pxScale
+          ny += (dragSnap.y - cy) / unit
           lines.y = dragSnap.y
         }
       }
@@ -2170,7 +2120,7 @@ function onPointerMove(e: PointerEvent): void {
           if (d < best) {
             best = d
             dragSnap.y = y
-            ny += (y - cy) / pxScale
+            ny += (y - cy) / unit
             lines.y = y
           }
         }
@@ -2208,7 +2158,7 @@ function onPointerMove(e: PointerEvent): void {
 
 /**
  * 拖动结束：把拖动产生的浮点 offset 取整落库。拖动中为平滑跟手不取整
- * （round 的量化步长经 pxScale 折算会在屏幕上放大且不均匀——抖动来源），
+ * （round 的量化步长经设计像素折算会在屏幕上放大且不均匀——抖动来源），
  * 数据落盘仍保持整数。
  */
 function settleDragGesture(g: Gesture): void {
@@ -2607,6 +2557,13 @@ onBeforeUnmount(() => {
         @contextmenu="emit('ctx', $event)"
       />
       <canvas ref="cvOverlay" class="canvas overlay" aria-hidden="true" />
+      <!-- 原文件尚未读入：先给一个明确的加载态，不留下空白画布让人以为坏了 -->
+      <Transition name="fade">
+        <div v-if="activeLoading" class="load-view" role="status">
+          <span class="load-ring" aria-hidden="true" />
+          <p>{{ t('正在载入照片…') }}</p>
+        </div>
+      </Transition>
       <!-- 源文件失联：底图无内容可渲染，占位说明原因并给重定位入口 -->
       <div
         v-if="activeMissing"
@@ -2846,6 +2803,39 @@ onBeforeUnmount(() => {
   color: var(--text-2);
 }
 /* 源文件失联占位：居中说明 + 重定位入口，压住无内容可渲染的画布 */
+.load-view {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-zoom, 1));
+}
+.load-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  animation: load-spin 0.8s linear infinite;
+}
+@keyframes load-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .load-ring {
+    animation: none;
+    border-top-color: var(--line-strong);
+    border-left-color: var(--accent);
+  }
+}
 .missing-view {
   position: absolute;
   inset: 0;

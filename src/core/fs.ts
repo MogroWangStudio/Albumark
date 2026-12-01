@@ -216,6 +216,44 @@ export async function readFile(path: string): Promise<Uint8Array> {
   return new Uint8Array(await res.data.arrayBuffer())
 }
 
+/** 文件头长度：足够覆盖 JPEG 的 APP 段与 SOF，用来按魔数识别格式 */
+const IMAGE_HEAD_BYTES = 262144
+
+/**
+ * 读取图片为 Blob + 文件头。安卓端优先走 **本地文件 URL**（`convertFileSrc`）
+ * 让 WebView 直接向本地服务器流式取文件——省掉 Capacitor 桥的 base64 编码
+ * 与 JS 侧解码，一张 20MB 的照片能快上数倍；取不到时回落到 readFile。
+ * 返回的 blob 不带宽高 / MIME，调用方按文件头识别后再补。
+ */
+export async function readImageBlob(path: string): Promise<{ blob: Blob; head: Uint8Array } | null> {
+  if (!isTauri && isCapacitor) {
+    try {
+      const m = await capacitor()
+      const { uri } = await m.Filesystem.getUri({ path, directory: m.Directory.Data })
+      const { Capacitor } = await import('@capacitor/core')
+      const res = await fetch(Capacitor.convertFileSrc(uri))
+      if (res.ok) {
+        const blob = await res.blob()
+        if (blob.size > 0) {
+          const head = new Uint8Array(await blob.slice(0, IMAGE_HEAD_BYTES).arrayBuffer())
+          return { blob, head }
+        }
+      }
+    } catch {
+      /* 本地服务器不可用（旧壳 / 特殊 ROM）：回落桥接读取 */
+    }
+  }
+  try {
+    const bytes = await readFile(path)
+    return {
+      blob: new Blob([bytes.slice().buffer as ArrayBuffer]),
+      head: bytes.subarray(0, IMAGE_HEAD_BYTES),
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function writeFile(path: string, data: Uint8Array): Promise<void> {
   if (isTauri) {
     const fs = await import('@tauri-apps/plugin-fs')

@@ -7,7 +7,9 @@ import { computed } from 'vue'
 import AppSegment from '@/components/ui/AppSegment.vue'
 import AppSlider from '@/components/ui/AppSlider.vue'
 import AppSwitch from '@/components/ui/AppSwitch.vue'
+import { sideLibraryUsable } from '@/core/viewport'
 import { useI18n } from '@/i18n'
+import { toast } from '@/stores/toast'
 import {
   LIBRARY_BADGE_DEFAULT,
   LIBRARY_BADGE_MAX,
@@ -28,8 +30,16 @@ const { t } = useI18n()
 
 const barModel = computed({
   get: () => settings.libraryBar,
-  set: (v: string) => (settings.libraryBar = v as LibraryBarLayout),
+  // 竖屏（移动端）选侧边：明确告知只在横屏可用，渲染仍回到底部形态
+  set: (v: string) => {
+    settings.libraryBar = v as LibraryBarLayout
+    if (v === 'side' && !sideLibraryUsable.value) {
+      toast(t('侧边形态仅在横屏可用，竖屏会先按底部显示。'))
+    }
+  },
 })
+/** 竖屏选了侧边形态：面板里常驻一条说明，不用等下次点选才知道 */
+const sideBlocked = computed(() => settings.libraryBar === 'side' && !sideLibraryUsable.value)
 const thumbModel = computed({
   get: () => settings.libraryThumbSize,
   set: (v: number) => (settings.libraryThumbSize = Math.round(v)),
@@ -62,6 +72,9 @@ const badgeModel = computed({
         :options="LIBRARY_BAR_LAYOUTS.map((l) => ({ value: l.value, label: t(l.label) }))"
       />
     </div>
+    <p v-if="sideBlocked" class="hint">
+      {{ t('侧边形态仅在横屏可用，竖屏会先按底部显示。') }}
+    </p>
     <AppSlider
       v-model="thumbModel"
       :min="LIBRARY_THUMB_MIN"
@@ -139,5 +152,12 @@ const badgeModel = computed({
 }
 .label {
   font-size: calc(13px * var(--ui-zoom, 1));
+}
+/* 竖屏下侧边形态不可用：说明贴着形态选择，不另起一块卡片 */
+.hint {
+  margin-top: 6px;
+  font-size: calc(11.5px * var(--ui-zoom, 1));
+  line-height: 1.6;
+  color: var(--text-3);
 }
 </style>

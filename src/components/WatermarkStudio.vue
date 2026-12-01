@@ -7,6 +7,7 @@ import TemplateManager from '@/components/TemplateManager.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import { type AssetMap } from '@/core/draw'
 import { backgroundAspect, layoutBackgroundFrame } from '@/core/bg'
+import { wmUnit } from '@/core/wmUnits'
 import { loadSampleBitmap, paintComposed, SAMPLE_VARIANTS, type SampleOrientation } from '@/core/sample'
 import { hitTest, layerAnchor, layerHandles, layerPivot, measureLayer } from '@/core/layout'
 import { clampPanAxis, rubberband } from '@/core/viewmotion'
@@ -357,7 +358,6 @@ const frameSize = computed(() => {
       sampleW.value,
       sampleH.value,
       backgroundAspect(bg, sampleW.value, sampleH.value),
-      1,
     )
     return { w: layout.frameW, h: layout.frameH }
   }
@@ -365,12 +365,13 @@ const frameSize = computed(() => {
   let r = 0
   let t = 0
   let b = 0
+  const unit = wmUnit(sampleW.value, sampleH.value)
   for (const layer of layers) {
     if (layer.type === 'border' && layer.visible) {
-      l += layer.left
-      r += layer.right
-      t += layer.top
-      b += layer.bottom
+      l += layer.left * unit
+      r += layer.right * unit
+      t += layer.top * unit
+      b += layer.bottom * unit
     }
   }
   return { w: sampleW.value + l + r, h: sampleH.value + t + b }
@@ -426,13 +427,13 @@ function redraw(): void {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffa72f'
     ctx.save()
     ctx.translate(photoX, photoY)
-    const box = measureLayer(sel, wmSpace.w, wmSpace.h, measureContext(), 1, resolved)
+    const box = measureLayer(sel, wmSpace.w, wmSpace.h, measureContext(), resolved)
     ctx.strokeStyle = accent
     ctx.globalAlpha = 0.95
     ctx.lineWidth = 1.5 / fit
     ctx.setLineDash([5 / fit, 4 / fit])
     ctx.strokeRect(box.cx - box.w / 2, box.cy - box.h / 2, box.w, box.h)
-    const a = layerAnchor(sel, wmSpace.w, wmSpace.h, 1, resolved, measureContext())
+    const a = layerAnchor(sel, wmSpace.w, wmSpace.h, resolved, measureContext())
     ctx.setLineDash([])
     ctx.globalAlpha = 0.75
     ctx.lineWidth = 1 / fit
@@ -488,7 +489,7 @@ function redraw(): void {
     for (const l of resolved) {
       if (!multiSel.has(l.id) || l.id === wm.selectedId) continue
       if (l.type === 'border' || l.type === 'background') continue
-      const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, resolved)
+      const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), resolved)
       ctx.save()
       ctx.translate(b.cx, b.cy)
       ctx.rotate((b.rotation * Math.PI) / 180)
@@ -764,7 +765,7 @@ function onPointerDown(e: PointerEvent): void {
         (l): l is TextLayer | ImageLayer =>
           l.id === sel.id && l.type !== 'border' && l.type !== 'background',
       ) ?? (sel as TextLayer | ImageLayer)
-    const box = measureLayer(resolvedSel, wmSpace.w, wmSpace.h, measureContext(), 1, list)
+    const box = measureLayer(resolvedSel, wmSpace.w, wmSpace.h, measureContext(), list)
     const cssPerImg = vmap.scale / vmap.dpr
     const handles = layerHandles(box, ROTATE_GAP_CSS / cssPerImg)
     const tol = HANDLE_HIT_CSS / cssPerImg
@@ -799,13 +800,13 @@ function onPointerDown(e: PointerEvent): void {
     const l = list[i]
     // 边框 / 背景层覆盖全画布、无独立位置，只能从图层列表选中
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
-    const box = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, list)
+    const box = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), list)
     if (hitTest(box, p.x, p.y)) {
       // 命中已在选中集合里的层：整组拖动；否则单选它
       const sel = wm.selection
       const group = sel.has(l.id) && sel.size > 1 ? [...sel] : [l.id]
       if (!sel.has(l.id) || sel.size === 1) wm.selectOnly(l.id)
-      const c = layerPivot(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
+      const c = layerPivot(l, wmSpace.w, wmSpace.h, list, measureContext())
       dragSnap = { x: null, y: null }
       gesture = {
         type: 'layer',
@@ -843,7 +844,7 @@ function groupStarts(ids: string[]): { id: string; cx: number; cy: number }[] {
     const l = wm.editTarget().find((x) => x.id === id)
     if (!l || l.type === 'border' || l.type === 'background') continue
     if (l.anchorMode === 'layer' && l.anchorParentId && set.has(l.anchorParentId)) continue
-    const c = layerPivot(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
+    const c = layerPivot(l, wmSpace.w, wmSpace.h, list, measureContext())
     out.push({ id, cx: c.x, cy: c.y })
   }
   return out
@@ -859,7 +860,7 @@ function marqueeHits(x0: number, y0: number, x1: number, y1: number): string[] {
   const out: string[] = []
   for (const l of list) {
     if (l.type === 'border' || l.type === 'background' || !l.visible) continue
-    const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, list)
+    const b = measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), list)
     const rad = (b.rotation * Math.PI) / 180
     const hw = (Math.abs(b.w * Math.cos(rad)) + Math.abs(b.h * Math.sin(rad))) / 2
     const hh = (Math.abs(b.w * Math.sin(rad)) + Math.abs(b.h * Math.cos(rad))) / 2
@@ -959,14 +960,16 @@ function onPointerMove(e: PointerEvent): void {
     const dx = cx - gesture.startCx
     const dy = cy - gesture.startCy
     const list = resolvedLayers()
+    // 设计像素 → 样张像素：与 measureLayer / 字号同一个基准
+    const unit = wmUnit(wmSpace.w, wmSpace.h)
     for (const s of gesture.starts) {
       const l = wm.editTarget().find((x) => x.id === s.id)
       if (!l || l.type === 'border' || l.type === 'background') continue
-      const a = layerAnchor(l, wmSpace.w, wmSpace.h, 1, list, measureContext())
+      const a = layerAnchor(l, wmSpace.w, wmSpace.h, list, measureContext())
       // 拖动中浮点平滑，松手（onPointerUp）统一取整
       wm.update(s.id, {
-        offsetX: s.cx + dx - a.x,
-        offsetY: s.cy + dy - a.y,
+        offsetX: (s.cx + dx - a.x) / unit,
+        offsetY: (s.cy + dy - a.y) / unit,
       })
     }
     return
@@ -1158,7 +1161,7 @@ function onCursorMove(e: PointerEvent): void {
         (l): l is TextLayer | ImageLayer =>
           l.id === sel.id && l.type !== 'border' && l.type !== 'background',
       ) ?? (sel as TextLayer | ImageLayer)
-    const box = measureLayer(resolvedSel, wmSpace.w, wmSpace.h, measureContext(), 1, list)
+    const box = measureLayer(resolvedSel, wmSpace.w, wmSpace.h, measureContext(), list)
     const cssPerImg = vmap.scale / vmap.dpr
     const handles = layerHandles(box, ROTATE_GAP_CSS / cssPerImg)
     if (handles.some((h) => Math.hypot(p.x - h.x, p.y - h.y) <= HANDLE_HIT_CSS / cssPerImg)) {
@@ -1169,7 +1172,7 @@ function onCursorMove(e: PointerEvent): void {
   for (let i = list.length - 1; i >= 0; i--) {
     const l = list[i]
     if (l.type === 'border' || !l.visible) continue
-    if (hitTest(measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), 1, list), p.x, p.y)) {
+    if (hitTest(measureLayer(l, wmSpace.w, wmSpace.h, measureContext(), list), p.x, p.y)) {
       grabbing.value = true
       return
     }

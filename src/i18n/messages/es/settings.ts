@@ -251,6 +251,7 @@ const messages: Record<string, string> = {
   "历史版本": "Historial de versiones",
   "查看全部已发布版本，可就地更新或降级": "Consulta todas las versiones publicadas para actualizar o revertir sin salir",
   "形态": "Posición",
+  "侧边形态仅在横屏可用，竖屏会先按底部显示。": "La disposición lateral solo está disponible en horizontal; en vertical se muestra la barra inferior.",
   "按原画幅显示": "Mostrar con la proporción original",
   "标注画幅比": "Indicar la proporción",
   "状态图标大小": "Tamaño del icono de estado",

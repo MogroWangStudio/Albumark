@@ -1708,6 +1708,10 @@ h1 {
   border-color: var(--line-strong);
   background: var(--hover);
 }
+/* 缩略图卡片的底色被封面整层盖住：悬停改底色看不见，却要重绘整张卡 */
+.prj-card.style-thumbnail:hover {
+  background: var(--bg);
+}
 .prj-card:active {
   transform: scale(0.98);
 }
@@ -1726,7 +1730,8 @@ h1 {
   object-position: center;
   transform: none;
   transform-origin: center;
-  transition: transform 640ms var(--ease-soft);
+  /* 420ms：比入场淡入短，悬停时照片跟手放大；再长就会拖在指针后面 */
+  transition: transform 420ms var(--ease-soft);
   pointer-events: none;
 }
 .prj-cover.loaded {

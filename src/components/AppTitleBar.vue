@@ -251,9 +251,10 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   border-radius: 6px;
-  /* 悬停轻微放大（无过冲），按下即时缩到 0.95 */
+  /* 悬停轻微放大（无过冲），按下即时缩到 0.95。
+     缩放收在 200ms 内：更长的挂在鼠标后面，读起来就是「滞后」 */
   transition:
-    transform 320ms var(--ease-soft),
+    transform 200ms var(--ease-soft),
     filter var(--dur-hover) var(--ease-soft);
   transform-origin: left center;
   padding: 3px 4px;

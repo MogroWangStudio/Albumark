@@ -9,6 +9,7 @@ import {
   renderBlurredCover,
 } from './bg'
 import { resolveTokens, SAMPLE_EXIF } from './tokens'
+import { wmUnit } from './wmUnits'
 import type { BackgroundLayer, SerializedAsset, WatermarkLayer } from '@/types/watermark'
 import landscapeUrl from '@/assets/samples/studio-landscape.jpg'
 import portraitUrl from '@/assets/samples/studio-portrait.jpg'
@@ -126,8 +127,8 @@ export function paintComposed(
   if (bgLayers.length > 0) {
     // 背景水印：布局与绘制走 core/bg.ts 共享实现（Worker / 预览 / 样张同源）
     const bg = bgLayers[0]
-    const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH), 1)
-    const band = paintBorderBand(sampleBmp, borders, 1)
+    const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH))
+    const band = paintBorderBand(sampleBmp, borders)
     // 列表靠前者更贴近照片（更上层）：从列表末尾往前铺
     for (let i = bgLayers.length - 1; i >= 0; i--) {
       const b = bgLayers[i]
@@ -141,7 +142,7 @@ export function paintComposed(
       )
       paintOverlay(ctx, b, layout.frameW, layout.frameH)
     }
-    paintPhotoOnBackground(ctx, band, baseW, baseH, layout, bg, borders, 1)
+    paintPhotoOnBackground(ctx, band, baseW, baseH, layout, bg, borders)
     // 水印坐标系是照片区域（不是整幅画布）：背景外扩只改变照片占比
     ctx.save()
     ctx.translate(layout.photoX, layout.photoY)
@@ -161,11 +162,13 @@ export function paintComposed(
   let extT = 0
   let extR = 0
   let extB = 0
+  // 边框宽度是长边 1000px 基准的设计像素，先按样张长边折算
+  const unit = wmUnit(baseW, baseH)
   for (const b of borders) {
-    extL += b.left
-    extT += b.top
-    extR += b.right
-    extB += b.bottom
+    extL += b.left * unit
+    extT += b.top * unit
+    extR += b.right * unit
+    extB += b.bottom * unit
   }
   const frameW = baseW + extL + extR
   const frameH = baseH + extT + extB
@@ -176,18 +179,22 @@ export function paintComposed(
   let rh = frameH
   for (let i = borders.length - 1; i >= 0; i--) {
     const b = borders[i]
+    const bt = b.top * unit
+    const br = b.right * unit
+    const bb = b.bottom * unit
+    const bl = b.left * unit
     ctx.fillStyle = b.colorTop
-    ctx.fillRect(rx, ry, rw, b.top)
+    ctx.fillRect(rx, ry, rw, bt)
     ctx.fillStyle = b.colorBottom
-    ctx.fillRect(rx, ry + rh - b.bottom, rw, b.bottom)
+    ctx.fillRect(rx, ry + rh - bb, rw, bb)
     ctx.fillStyle = b.colorLeft
-    ctx.fillRect(rx, ry + b.top, b.left, rh - b.top - b.bottom)
+    ctx.fillRect(rx, ry + bt, bl, rh - bt - bb)
     ctx.fillStyle = b.colorRight
-    ctx.fillRect(rx + rw - b.right, ry + b.top, b.right, rh - b.top - b.bottom)
-    rx += b.left
-    ry += b.top
-    rw -= b.left + b.right
-    rh -= b.top + b.bottom
+    ctx.fillRect(rx + rw - br, ry + bt, br, rh - bt - bb)
+    rx += bl
+    ry += bt
+    rw -= bl + br
+    rh -= bt + bb
   }
   ctx.drawImage(sampleBmp, rx, ry)
   ctx.save()
@@ -293,10 +300,11 @@ export async function renderTemplateThumb(
     let extB = 0
     for (const l of resolved) {
       if (l.type === 'border' && l.visible) {
-        extL += l.left
-        extT += l.top
-        extR += l.right
-        extB += l.bottom
+        const unit = wmUnit(baseW, baseH)
+        extL += l.left * unit
+        extT += l.top * unit
+        extR += l.right * unit
+        extB += l.bottom * unit
       }
     }
     let frameW = baseW + extL + extR
@@ -304,7 +312,7 @@ export async function renderTemplateThumb(
     // 背景水印决定画布尺寸（照片浮于背景之上，与导出同一布局）
     const bg = resolved.find((l): l is BackgroundLayer => l.type === 'background' && l.visible)
     if (bg) {
-      const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH), 1)
+      const layout = layoutBackgroundFrame(bg, baseW, baseH, backgroundAspect(bg, baseW, baseH))
       frameW = layout.frameW
       frameH = layout.frameH
     }

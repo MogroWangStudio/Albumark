@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, LoaderCircle } from 'lucide-vue-next'
 import AppButton from '@/components/ui/AppButton.vue'
+import ReleaseNotes from '@/components/ui/ReleaseNotes.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import AppSegment from '@/components/ui/AppSegment.vue'
 import { compareVersions, type ReleaseEntry } from '@/core/updater'
@@ -203,7 +204,7 @@ watch(
             </div>
           </div>
 
-          <p v-if="row.notes" class="notes">{{ row.notes }}</p>
+          <ReleaseNotes v-if="row.notes" :text="row.notes" compact class="notes" />
           <p v-else class="notes empty">{{ t('该版本没有附更新说明。') }}</p>
         </div>
       </li>
@@ -342,16 +343,14 @@ watch(
   padding: 2px 4px 12px;
 }
 .notes {
-  font-size: calc(12.5px * var(--ui-zoom, 1));
-  line-height: 1.72;
-  color: var(--text-2);
-  white-space: pre-wrap;
-  word-break: break-word;
   max-height: 190px;
   overflow-y: auto;
   padding-left: 1px;
 }
+/* 无说明时是普通段落，不是 ReleaseNotes 组件 */
 .notes.empty {
+  font-size: calc(12.5px * var(--ui-zoom, 1));
+  line-height: 1.72;
   color: var(--text-3);
 }
 

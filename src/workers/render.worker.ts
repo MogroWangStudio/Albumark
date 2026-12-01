@@ -11,6 +11,7 @@ import {
   renderBlurredCover,
 } from '../core/bg'
 import { drawLayers, type AssetMap } from '../core/draw'
+import { wmUnit } from '../core/wmUnits'
 import type { BackgroundLayer, BorderLayer, WatermarkLayer } from '../types/watermark'
 import { cropRot, isCurvesNeutral, isCurveNeutral, isHslNeutral, type Adjustments, type Crop } from '../types/adjust'
 
@@ -24,13 +25,6 @@ export interface RenderJob {
   crop?: Crop
   /** 长边上限（像素），0 表示原图尺寸 */
   maxSize: number
-  /**
-   * 解码位图相对原图的缩放（≤1）。水印偏移 / 边框宽度 / 背景偏移与圆角都是
-   * 「原图尺度」像素，必须按「原图 → 当前画布」的系数换算；预览为省内存会
-   * 先把源图降采样解码，此时取样系数 scale 只到解码位图为止，两者相乘才是
-   * 与导出（全分辨率解码）同源的 pxScale。缺省 1（导出 / 全分辨率解码）。
-   */
-  sourceScale?: number
   /** JPEG 质量 0-1（PNG 编码忽略） */
   quality: number
   want: 'bitmap' | 'jpeg' | 'png'
@@ -99,15 +93,14 @@ async function handle(job: RenderJob): Promise<void> {
 
   const long = Math.max(sw, sh)
   const scale = job.maxSize > 0 ? Math.min(1, job.maxSize / long) : 1
-  /**
-   * 「原图尺度」长度（水印偏移 / 边框宽度 / 背景偏移与圆角）→ 本次画布的
-   * 换算系数。预览会把源图先降采样再交给 Worker，scale 只能换算到解码位图；
-   * 乘上 sourceScale 才回到原图基准，与导出（全分辨率解码、sourceScale=1）
-   * 完全同源——这是缩放查看时水印 / 圆角不漂移的前提。
-   */
-  const pxScale = scale * Math.max(0.0001, job.sourceScale ?? 1)
   const w = Math.max(1, Math.round(sw * scale))
   const h = Math.max(1, Math.round(sh * scale))
+  /**
+   * 水印几何的设计像素 → 本次画布像素：按本次照片长边折算，与字号（长边
+   * 百分比）同一基准。预览的 maxSize、导出的全分辨率都各自换算，
+   * 所以不同分辨率下的水印比例一致，不需要再乘解码降采样系数。
+   */
+  const unit = wmUnit(w, h)
 
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
@@ -151,7 +144,7 @@ async function handle(job: RenderJob): Promise<void> {
   // 组合（拖动 / 滑杆零 Worker 往返），Worker 只输出照片 + 边框环带位图；
   // 导出（jpeg/png）在这里完整合成
   const composeBg = job.want !== 'bitmap' && bgLayers.length > 0
-  const scaled = (v: number): number => (v > 0 ? Math.max(1, Math.round(v * pxScale)) : 0)
+  const scaled = (v: number): number => (v > 0 ? Math.max(1, Math.round(v * unit)) : 0)
   let framed: OffscreenCanvas = canvas
   let fw = w
   let fh = h
@@ -160,12 +153,12 @@ async function handle(job: RenderJob): Promise<void> {
   if (bgLayers.length > 0) {
     // 边框环带：贴照片外围，不扩展画布（预览 / 导出同一实现）。
     // 传入的 canvas 必是 OffscreenCanvas：无边框时原样返回、有边框时返回新画布
-    const band = paintBorderBand(canvas, borders, pxScale)
+    const band = paintBorderBand(canvas, borders)
     framed = band as OffscreenCanvas
     if (composeBg) {
       // 完整合成（导出）：背景 → 照片（缩放 / 偏移 / 圆角 / 阴影）→ 水印
       const bg = bgLayers[0]
-      const layout = layoutBackgroundFrame(bg, w, h, backgroundAspect(bg, w, h), pxScale)
+      const layout = layoutBackgroundFrame(bg, w, h, backgroundAspect(bg, w, h))
       const frame = new OffscreenCanvas(layout.frameW, layout.frameH)
       const fctx = frame.getContext('2d') as OffscreenCanvasRenderingContext2D
       // 列表靠前者更贴近照片（更上层）：从列表末尾往前画
@@ -183,12 +176,12 @@ async function handle(job: RenderJob): Promise<void> {
         fctx.drawImage(blurred, 0, 0)
         paintOverlay(fctx, b, layout.frameW, layout.frameH)
       }
-      paintPhotoOnBackground(fctx, band, w, h, layout, bg, borders, pxScale)
+      paintPhotoOnBackground(fctx, band, w, h, layout, bg, borders)
       measureCtx()
       // 水印坐标系是照片区域：背景外扩只改变照片占比，锚点跟随照片
       fctx.save()
       fctx.translate(layout.photoX, layout.photoY)
-      drawLayers(fctx, layout.photoW, layout.photoH, pictureLayers, assetCache, pxScale)
+      drawLayers(fctx, layout.photoW, layout.photoH, pictureLayers, assetCache)
       fctx.restore()
       framed = frame
       fw = layout.frameW
@@ -201,8 +194,8 @@ async function handle(job: RenderJob): Promise<void> {
       fw = band.width
       fh = band.height
       photoOffset = {
-        x: Math.round(tot.left * pxScale),
-        y: Math.round(tot.top * pxScale),
+        x: Math.round(tot.left * unit),
+        y: Math.round(tot.top * unit),
       }
     }
   } else {
@@ -249,8 +242,7 @@ async function handle(job: RenderJob): Promise<void> {
   const outCtx = framed.getContext('2d') as OffscreenCanvasRenderingContext2D
   // 背景导出已在照片坐标系里画过水印，这里只处理无背景路径，避免二次绘制
   if (!composeBg) {
-    // pxScale：水印偏移是原图尺度像素，预览（缩小 / 降采样渲染）与导出必须同一折算
-    drawLayers(outCtx, fw, fh, pictureLayers, assetCache, pxScale)
+    drawLayers(outCtx, fw, fh, pictureLayers, assetCache)
   }
 
   if (job.want === 'bitmap') {
@@ -263,8 +255,6 @@ async function handle(job: RenderJob): Promise<void> {
         /** 照片（不含边框环带）在输出位图中的位置与尺寸，预览主线程组合用 */
         photoOffset,
         photoSize: { w, h },
-        /** 原图尺度 → 输出位图的真实换算系数（已含解码降采样） */
-        renderScale: pxScale,
       },
       [out, job.bitmap],
     )

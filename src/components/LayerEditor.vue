@@ -30,6 +30,7 @@ import { renderTemplateThumb } from '@/core/sample'
 import { toast } from '@/stores/toast'
 import { useFontsStore, FONT_CATEGORY_LABELS } from '@/stores/fonts'
 import { useTemplatesStore } from '@/stores/templates'
+import { WM_REF_LONG } from '@/core/wmUnits'
 import { useWatermarkStore } from '@/stores/watermark'
 import type {
   AnchorPreset,
@@ -346,7 +347,9 @@ const missing = computed(() => {
   return missingTokens(txt.content, props.exif, props.baseName)
 })
 
-/* 偏移即固定像素：所有照片上距离一致，不随图片尺寸 / 比例缩放（边框、背景层无此通用偏移） */const offX = computed(() =>
+/* 偏移是长边 1000px 基准的设计像素：同一套水印在任意照片上边距比例一致
+   （边框、背景层没有这组通用偏移） */
+const offX = computed(() =>
   wm.selected && wm.selected.type !== 'border' && wm.selected.type !== 'background' ? wm.selected.offsetX : 0,
 )
 const offY = computed(() =>
@@ -361,14 +364,14 @@ function setOffsetY(px: number): void {
   wm.update(wm.selected.id, { offsetY: Math.round(px) })
 }
 
-/* 文字大小：以当前参照图长边上的像素值呈现（不同尺寸照片按比例换算） */
-const long = computed(() => Math.max(props.imgW, props.imgH))
+/* 文字大小：与其它水印数值同一基准——长边 1000px 参考画布上的像素，
+   在任何照片上都显示同一个数，渲染时按照片长边等比换算 */
 const fontPx = computed(() =>
-  selectedText.value ? (selectedText.value.scale / 100) * long.value : 0,
+  selectedText.value ? (selectedText.value.scale / 100) * WM_REF_LONG : 0,
 )
 function setFontPx(px: number): void {
   if (!selectedText.value) return
-  wm.update(selectedText.value.id, { scale: (px / long.value) * 100 })
+  wm.update(selectedText.value.id, { scale: (px / WM_REF_LONG) * 100 })
 }
 
 function pickImage(replaceId: string | null): void {
@@ -1322,12 +1325,12 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
           v-if="wm.selected!.type === 'text'"
           :model-value="fontPx"
           :min="8"
-          :max="Math.round(long * 0.35)"
+          :max="Math.round(WM_REF_LONG * 0.35)"
           :step="0.5"
           :label="t('文字大小')"
           :format="(v) => `${Math.round(v)} px`"
           @update:model-value="setFontPx"
-          @reset="setFontPx(Math.round(long * 0.036))"
+          @reset="setFontPx(Math.round(WM_REF_LONG * 0.036))"
         />
         <AppSlider
           v-else
@@ -1823,7 +1826,9 @@ h3 {
   border: 1px solid var(--line);
   font-size: calc(11.5px * var(--ui-zoom, 1));
   color: var(--text-2);
-  transition: all var(--dur-hover) var(--ease-soft);
+  transition:
+    color var(--dur-hover) var(--ease-soft),
+    border-color var(--dur-hover) var(--ease-soft);
 }
 .chip:hover {
   color: var(--accent);
@@ -1903,7 +1908,10 @@ h3 {
   border: 1px solid var(--line);
   display: grid;
   place-items: center;
-  transition: all var(--dur-hover) var(--ease-soft);
+  transition:
+    color var(--dur-hover) var(--ease-soft),
+    border-color var(--dur-hover) var(--ease-soft),
+    background-color var(--dur-hover) var(--ease-soft);
 }
 .anchor-grid button span {
   width: 4px;

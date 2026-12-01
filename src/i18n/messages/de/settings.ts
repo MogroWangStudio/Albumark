@@ -245,6 +245,7 @@ const messages: Record<string, string> = {
   "历史版本": "Versionsverlauf",
   "查看全部已发布版本，可就地更新或降级": "Alle veröffentlichten Versionen ansehen, direkt aktualisieren oder zurückstufen",
   "形态": "Position",
+  "侧边形态仅在横屏可用，竖屏会先按底部显示。": "Die Seitenanordnung ist nur im Querformat verfügbar; im Hochformat erscheint stattdessen die untere Leiste.",
   "按原画幅显示": "Im Originalformat anzeigen",
   "标注画幅比": "Seitenverhältnis beschriften",
   "状态图标大小": "Größe der Statussymbole",

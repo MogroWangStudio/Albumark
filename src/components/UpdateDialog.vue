@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { ArrowRight, Download, ExternalLink, LoaderCircle, Pause, Play, RefreshCw } from 'lucide-vue-next'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import ReleaseNotes from '@/components/ui/ReleaseNotes.vue'
 import { APP_VERSION } from '@/core/version'
 import { openReleasePage } from '@/core/updater'
 import { isCapacitor } from '@/core/platform'
@@ -67,10 +68,11 @@ const fillWidth = computed(() =>
         {{ updater.readyText }}
       </p>
 
-      <!-- 更新日志：Release 说明原文（纯文本，外部内容不注入 DOM 结构） -->
+      <!-- 更新日志：Release 说明按小节 / 条目排版，重点加粗；内容先转义再渲染 -->
       <section class="notes">
         <h3>{{ t('更新内容') }}</h3>
-        <p class="notes-text">{{ updater.updateInfo.notes || t('本次更新没有附更新说明。') }}</p>
+        <ReleaseNotes v-if="updater.updateInfo.notes" :text="updater.updateInfo.notes" class="notes-body" />
+        <p v-else class="notes-empty">{{ t('本次更新没有附更新说明。') }}</p>
       </section>
 
       <!-- 动作随状态切换，按钮永远朝着一个明确的下一步 -->
@@ -224,14 +226,16 @@ const fillWidth = computed(() =>
   color: var(--text-2);
   margin-bottom: 8px;
 }
-.notes-text {
-  font-size: calc(13px * var(--ui-zoom, 1));
-  color: var(--text-2);
-  line-height: 1.7;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 220px;
+.notes-body {
+  max-height: 236px;
   overflow-y: auto;
+  /* 滚动条与内容之间留一点呼吸，避免文字贴着滚动条 */
+  padding-right: 2px;
+}
+.notes-empty {
+  font-size: calc(13px * var(--ui-zoom, 1));
+  color: var(--text-3);
+  line-height: 1.7;
 }
 
 .actions {

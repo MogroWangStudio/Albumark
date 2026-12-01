@@ -7,6 +7,7 @@ import {
   paintPhotoOnBackground,
   renderBlurredCover,
 } from './bg'
+import { wmUnit } from './wmUnits'
 import type { BackgroundLayer, BorderLayer } from '@/types/watermark'
 
 /**
@@ -56,13 +57,7 @@ export async function composeThumb(
     // 背景水印：画布按布局扩展、背景铺满（self = 照片自身 / custom = 素材）、
     // 边框画成照片外围环带——与 Worker 导出同一布局实现
     if (background) {
-      const layout = layoutBackgroundFrame(
-        background,
-        sw,
-        sh,
-        backgroundAspect(background, sw, sh),
-        1,
-      )
+      const layout = layoutBackgroundFrame(background, sw, sh, backgroundAspect(background, sw, sh))
       let bgSrc: ImageBitmap | OffscreenCanvas = src
       if (background.source === 'custom') {
         if (!bgAsset) return null
@@ -75,24 +70,29 @@ export async function composeThumb(
         0,
         0,
       )
-      const band = paintBorderBand(framed, borders, 1)
-      paintPhotoOnBackground(octx, band, sw, sh, layout, background, borders, 1)
+      const band = paintBorderBand(framed, borders)
+      paintPhotoOnBackground(octx, band, sw, sh, layout, background, borders)
       framed = out
     } else {
       let fw = sw
       let fh = sh
+      const unit = wmUnit(sw, sh)
       for (const b of borders) {
-        const next = new OffscreenCanvas(fw + b.left + b.right, fh + b.top + b.bottom)
+        const bt = Math.round(b.top * unit)
+        const br = Math.round(b.right * unit)
+        const bb = Math.round(b.bottom * unit)
+        const bl = Math.round(b.left * unit)
+        const next = new OffscreenCanvas(fw + bl + br, fh + bt + bb)
         const nctx = next.getContext('2d') as OffscreenCanvasRenderingContext2D
         nctx.fillStyle = b.colorTop
-        nctx.fillRect(0, 0, next.width, b.top)
+        nctx.fillRect(0, 0, next.width, bt)
         nctx.fillStyle = b.colorBottom
-        nctx.fillRect(0, fh + b.top, next.width, b.bottom)
+        nctx.fillRect(0, fh + bt, next.width, bb)
         nctx.fillStyle = b.colorLeft
-        nctx.fillRect(0, b.top, b.left, fh)
+        nctx.fillRect(0, bt, bl, fh)
         nctx.fillStyle = b.colorRight
-        nctx.fillRect(fw + b.left, b.top, b.right, fh)
-        nctx.drawImage(framed, b.left, b.top)
+        nctx.fillRect(fw + bl, bt, br, fh)
+        nctx.drawImage(framed, bl, bt)
         framed = next
         fw = next.width
         fh = next.height

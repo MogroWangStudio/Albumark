@@ -38,9 +38,13 @@ export interface BaseLayer {
   /** anchorMode = custom：定位点占图片宽 / 高的百分比（0–100） */
   anchorX?: number
   anchorY?: number
-  /** 相对锚点的水平偏移（像素，可为负；所有照片上保持一致，不随尺寸缩放） */
+  /**
+   * 相对锚点的水平偏移（可为负）。单位是「长边 1000px 参考画布上的像素」，
+   * 渲染时按照片长边等比换算（见 core/wmUnits.ts）——同一套水印在任意
+   * 分辨率的照片上保持相同的边距比例，界面上的数字不随照片变化。
+   */
   offsetX: number
-  /** 相对锚点的垂直偏移（像素，可为负） */
+  /** 相对锚点的垂直偏移（同上，1000px 长边基准的设计像素） */
   offsetY: number
   /** 基准尺寸占图片长边的百分比 */
   scale: number
@@ -104,7 +108,7 @@ export interface ImageLayer extends BaseLayer {
 
 /**
  * 边框水印：在图片四周向外扩展画布，逐边独立控制宽度与颜色。
- * 宽度为固定像素（原图尺度），可叠加多层（图层列表靠前者更贴近照片）。
+ * 宽度为设计像素（长边 1000px 基准），可叠加多层（图层列表靠前者更贴近照片）。
  * linked 为「四边同步」模式（缺省开启）：调整任一边同步四边；
  * 一旦各边数值不一致则自动断开，重新调至一致后可再次开启。
  */
@@ -166,10 +170,10 @@ export interface BackgroundLayer {
   overlayOpacity?: number
   /** 照片缩放百分比 30-150（100 = 原尺寸），超出画布部分被裁掉 */
   photoScale: number
-  /** 照片相对画布中心的偏移（像素，原图尺度） */
+  /** 照片相对画布中心的偏移（设计像素，长边 1000px 基准） */
   offsetX: number
   offsetY: number
-  /** 照片圆角（像素，原图尺度），作用于照片 + 边框环带的组合外轮廓 */
+  /** 照片圆角（设计像素，长边 1000px 基准），作用于照片 + 边框环带的组合外轮廓 */
   radius: number
   /** 照片在背景上的投影强度 0-100 */
   shadow: number
@@ -263,8 +267,9 @@ export function migrateLayer<T extends WatermarkLayer>(l: T): T {
 }
 
 /**
- * 偏移单位迁移：旧数据按「图片长边百分比」存储，现改为固定像素。
- * 以标称长边 1000px 折算（百分比数值 ×10），观感接近中等尺寸照片上的原效果。
+ * 偏移单位迁移：更早的数据按「图片长边百分比」存储，后来改成 px。
+ * 那个 px 是原图尺度；现在统一为「长边 1000px 参考画布」的设计像素，
+ * 数值本身不变，这里只是把百分比按 1000px 基准折算（百分比数值 ×10）。
  */
 export function migrateOffsetsToPx<T extends WatermarkLayer>(l: T): T {
   // 边框 / 背景层没有偏移字段

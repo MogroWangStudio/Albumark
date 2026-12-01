@@ -1,4 +1,5 @@
 import type { BackgroundLayer, BorderLayer } from '@/types/watermark'
+import { wmUnit } from './wmUnits'
 
 /**
  * 背景水印的共享绘制核心：布局、背景铺满模糊、照片投影 / 圆角绘制。
@@ -82,8 +83,8 @@ export interface BgFrameLayout {
 
 /**
  * 背景水印的画布布局。w/h 为照片（裁剪后、不含边框）在当前渲染分辨率下的
- * 尺寸；pxScale 把「原图尺度」的偏移 / 圆角折算到该分辨率（导出缩放、
- * 预览低清渲染、缩略图各不相同，传入对应系数即可）。
+ * 尺寸；照片位移以长边 1000px 的参考画布为基准，这里按照片长边换算，
+ * 导出缩放、预览低清渲染、缩略图各不相同也能保持同一构图。
  *
  * fit=background：画布按背景图宽高比适配照片（照片完整置于画布内），
  * 「外扩程度」决定照片的面积占比余量——0 为贴边基准，100 时照片约占
@@ -96,7 +97,6 @@ export function layoutBackgroundFrame(
   w: number,
   h: number,
   bgAspect: number,
-  pxScale: number,
 ): BgFrameLayout {
   let frameW: number
   let frameH: number
@@ -134,11 +134,12 @@ export function layoutBackgroundFrame(
   const s = bg.photoScale / 100
   const photoW = w * s
   const photoH = h * s
+  const unit = wmUnit(w, h)
   return {
     frameW,
     frameH,
-    photoX: (frameW - photoW) / 2 + bg.offsetX * pxScale,
-    photoY: (frameH - photoH) / 2 + bg.offsetY * pxScale,
+    photoX: (frameW - photoW) / 2 + bg.offsetX * unit,
+    photoY: (frameH - photoH) / 2 + bg.offsetY * unit,
     photoW,
     photoH,
   }
@@ -227,18 +228,18 @@ export function paintPhotoOnBackground(
   layout: BgFrameLayout,
   bg: BackgroundLayer,
   borders: BorderLayer[],
-  pxScale: number,
 ): void {
   const tot = borderTotals(borders)
+  const unit = wmUnit(photoW, photoH)
   // 照片缩放系数；位图整体（照片 + 环带）一起缩放
   const s = layout.photoW / Math.max(1, photoW)
-  const bandL = tot.left * pxScale * s
-  const bandT = tot.top * pxScale * s
+  const bandL = tot.left * unit * s
+  const bandT = tot.top * unit * s
   const dx = layout.photoX - bandL
   const dy = layout.photoY - bandT
-  const dw = (photoW + (tot.left + tot.right) * pxScale) * s
-  const dh = (photoH + (tot.top + tot.bottom) * pxScale) * s
-  const radius = bg.radius * pxScale * s + Math.max(bandL, bandT, tot.right * pxScale * s, tot.bottom * pxScale * s)
+  const dw = (photoW + (tot.left + tot.right) * unit) * s
+  const dh = (photoH + (tot.top + tot.bottom) * unit) * s
+  const radius = bg.radius * unit * s + Math.max(bandL, bandT, tot.right * unit * s, tot.bottom * unit * s)
 
   ctx.save()
   if (bg.shadow > 0) {
@@ -271,13 +272,13 @@ export function paintPhotoOnBackground(
 export function paintBorderBand(
   photo: PaintSource,
   borders: BorderLayer[],
-  pxScale: number,
 ): PaintSource {
   const tot = borderTotals(borders)
-  const bt = Math.round(tot.top * pxScale)
-  const br = Math.round(tot.right * pxScale)
-  const bb = Math.round(tot.bottom * pxScale)
-  const bl = Math.round(tot.left * pxScale)
+  const unit = wmUnit(photo.width, photo.height)
+  const bt = Math.round(tot.top * unit)
+  const br = Math.round(tot.right * unit)
+  const bb = Math.round(tot.bottom * unit)
+  const bl = Math.round(tot.left * unit)
   if (!bt && !br && !bb && !bl) return photo
   const band = new OffscreenCanvas(photo.width + bl + br, photo.height + bt + bb)
   const ctx = band.getContext('2d') as OffscreenCanvasRenderingContext2D
@@ -288,10 +289,10 @@ export function paintBorderBand(
   let rh = band.height
   for (let i = borders.length - 1; i >= 0; i--) {
     const b = borders[i]
-    const t = Math.round(b.top * pxScale)
-    const r = Math.round(b.right * pxScale)
-    const bo = Math.round(b.bottom * pxScale)
-    const l = Math.round(b.left * pxScale)
+    const t = Math.round(b.top * unit)
+    const r = Math.round(b.right * unit)
+    const bo = Math.round(b.bottom * unit)
+    const l = Math.round(b.left * unit)
     ctx.fillStyle = b.colorTop
     ctx.fillRect(rx, ry, rw, t)
     ctx.fillStyle = b.colorBottom

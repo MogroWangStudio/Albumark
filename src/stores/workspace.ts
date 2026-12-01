@@ -909,31 +909,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return await findImported(dest, manifest, dirName)
   }
 
-  /** 读取单个图片文件，解码出尺寸、缩略图与 EXIF，返回可直接 patchItem 的增量 */
+  /** 读取单个图片文件，解码出尺寸、缩略图与 EXIF，返回可直接 patchItem 的增量。
+   *  安卓端走 readImageBlob 的本地 URL 流式读取，不再经 base64 桥。 */
   async function hydrateOne(
     r: Pick<PrjImageRef, 'storedAs' | 'sourcePath'>,
     prjPath: string,
   ): Promise<Partial<ImageItem>> {
-    let bytes: Uint8Array | null = null
-    if (r.storedAs) {
-      try {
-        bytes = await fs.readFile(await fs.joinPath(prjPath, 'images', r.storedAs))
-      } catch {
-        bytes = null
-      }
-    } else if (r.sourcePath) {
-      try {
-        bytes = await fs.readFile(r.sourcePath)
-      } catch {
-        bytes = null
-      }
-    }
-    if (!bytes) return { missing: true }
+    const target = r.storedAs
+      ? await fs.joinPath(prjPath, 'images', r.storedAs)
+      : (r.sourcePath ?? '')
+    if (!target) return { missing: true }
+    const read = await fs.readImageBlob(target)
+    if (!read) return { missing: true }
     // MIME 按字节识别：PNG 若被标成 image/jpeg，缩略图编码会把透明区拍平
-    const format = resolveImageFormat(bytes, r.storedAs ?? r.sourcePath ?? '')
-    const blob = new Blob([bytes.slice().buffer as ArrayBuffer], {
-      type: imageMime(format ?? 'jpg'),
-    })
+    const format = resolveImageFormat(read.head, target)
+    // slice 只改 Blob 的 type 视图，不复制整块数据
+    const blob = read.blob.slice(0, read.blob.size, imageMime(format ?? 'jpg'))
     // processItem 只读 blob：不需要完整条目
     const patch = await processItem({
       id: '',
@@ -945,6 +936,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       height: 0,
     })
     return { ...patch, blob, missing: false }
+  }
+
+  /**
+   * 同一张照片的读取只跑一次：后台补齐队列与「切图按需读取」可能同时命中
+   * 同一张，重复读会在慢存储上白等两遍（大图尤其明显）。
+   */
+  const inflight = new Map<string, Promise<Partial<ImageItem>>>()
+
+  function hydrateRef(
+    r: Pick<PrjImageRef, 'id' | 'storedAs' | 'sourcePath'>,
+    prjPath: string,
+  ): Promise<Partial<ImageItem>> {
+    const running = inflight.get(r.id)
+    if (running) return running
+    const task = hydrateOne(r, prjPath)
+      .catch(() => ({ missing: true }) as Partial<ImageItem>)
+      .finally(() => inflight.delete(r.id))
+    inflight.set(r.id, task)
+    return task
   }
 
   /**
@@ -960,13 +970,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       while (cursor < rest.length) {
         const r = rest[cursor++]
         // 单张失败不中断队列：保留占位（与旧 decodeItem 的静默兜底一致）
-        const patch = await hydrateOne(r, prjPath).catch(() => ({ missing: true }))
+        const patch = await hydrateRef(r, prjPath)
         if (seq !== hydrateSeq) return
         images.patchItem(r.id, patch)
       }
     }
     if (refs.length) {
-      const first = await hydrateOne(refs[0], prjPath).catch(() => ({ missing: true }))
+      const first = await hydrateRef(refs[0], prjPath)
       if (seq !== hydrateSeq) return
       images.patchItem(refs[0].id, first)
     }
@@ -975,19 +985,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /* 切到尚未装载的照片时按需读取原文件：后台渐进补齐还没轮到它时，
      预览不必等整批队列，读这一张就能先渲染 */
-  const loadingIds = new Set<string>()
   async function ensureImageLoaded(id: string | null | undefined): Promise<void> {
     if (!id || !current.value?.path) return
     const item = images.items.find((i) => i.id === id)
-    if (!item || item.blob || item.missing || loadingIds.has(id)) return
-    loadingIds.add(id)
-    try {
-      const patch = await hydrateOne(item, current.value.path).catch(() => ({ missing: true }))
-      if (!images.items.some((i) => i.id === id)) return
-      images.patchItem(id, patch)
-    } finally {
-      loadingIds.delete(id)
-    }
+    if (!item || item.blob || item.missing) return
+    const patch = await hydrateRef(item, current.value.path)
+    if (!images.items.some((i) => i.id === id)) return
+    images.patchItem(id, patch)
   }
 
   async function openProject(meta: ProjectMeta): Promise<void> {

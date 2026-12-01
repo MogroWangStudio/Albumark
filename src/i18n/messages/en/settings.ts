@@ -245,6 +245,7 @@ const messages: Record<string, string> = {
   "历史版本": "Version history",
   "查看全部已发布版本，可就地更新或降级": "Browse every published version to update or roll back in place",
   "形态": "Position",
+  "侧边形态仅在横屏可用，竖屏会先按底部显示。": "The side layout is landscape-only; portrait shows the bottom bar instead.",
   "按原画幅显示": "Show at original aspect ratio",
   "标注画幅比": "Label aspect ratio",
   "状态图标大小": "Status icon size",

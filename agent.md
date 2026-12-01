@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta17**（2026-11-30）。
+**2.0.0-beta18**（2026-12-01）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -18,10 +18,10 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`wmUnits`（水印数值的长边 1000px 基准与换算）、`viewport`（移动端横竖屏 / 桌面窄窗的唯一判定，驱动 `.panels-bottom`）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / `isLocale` 白名单 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文，8 语字典）、`messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts`（按域拆分的词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量/照片墙抽样 `wallPhotos`）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
-| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker…） |
+| `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker / ReleaseNotes…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
@@ -46,7 +46,9 @@
 3. **水印工作室**：独立页面，图层式（文本/图像/EXIF 令牌），锚点三种参照
    （当前图片九宫格 / 其他水印联动 / 自由百分比坐标，可在预览点选），
    **有背景水印时锚点坐标系是照片矩形，随外扩 / 画幅比例贴住照片**；
-   像素距离定位，原地复制图层，平铺整图，**测试画幅 16:9 / 9:16 / 1:1 / 4:5 /
+   偏移 / 边框宽度 / 背景照片位移与圆角都是**长边 1000px 基准的设计像素**，
+   界面数字不随照片变、渲染按照片长边等比换算（见「水印数值基准」）；
+   原地复制图层，平铺整图，**测试画幅 16:9 / 9:16 / 1:1 / 4:5 /
    3:2 / 自定义长宽**（cover 裁切样张），**可载入自己的测试图片**并按当前
    画幅 cover 裁切（可恢复内置样张），按工作项目隔离，内置模板 7 个，
    面板与工作室均可保存自制模板；模板库支持 **zip 单文件导入 / 导出**
@@ -68,9 +70,12 @@
    （数值平时居中，悬停时左移半个箭头位宽给箭头让位，药丸总宽不变）；
    **左键框选水印 / 整组拖动 / 空格+左键平移**（见下方「画布手势」）；
    **照片列表栏**可选底部横条或侧边悬浮卡片，栏内自带布局浮层
-   （见下方「照片列表栏」）；
-   水印 / 边框 / 背景照片几何按「原图尺度」换算，缩放补渲不改变构图
-   （详见下方几何约定）；进出裁剪页保持缩放与位置；失联照片渲染区占位
+   （见下方「照片列表栏」）；**移动端竖屏固定底部形态、横屏才允许侧边**
+   （见「移动端布局」）；
+   水印 / 边框 / 背景照片几何按「长边 1000px 基准」等比换算，缩放补渲
+   不改变构图（见「水印数值基准」）；原文件未读入时预览区显示居中加载
+   动画、缩略图呼吸占位（安卓走本地文件 URL 流式读取，见「移动端图片装载」）；
+   进出裁剪页保持缩放与位置；失联照片渲染区占位
    （`PreviewCanvas.vue` 的 missing-view，relink 事件由 App.vue 的
    relinkOne 处理）
 5. **操作面板与导出**：水印/调节/裁剪/导出四页签；导出范围自选（全部
@@ -110,7 +115,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta17 = versionCode 32，每版 +1）。
+  （versionName + versionCode；2.0.0-beta18 = versionCode 33，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -124,14 +129,17 @@
      `downloadUpdate` 按 zip 魔数分流，不要改回一律解压；
   4. 客户端认领以 Release 实际产物名为准（抓 expanded_assets 片段解析），
      不要退回硬拼模板
-- **预览几何基准（动渲染几何前必读）**：水印 offset、边框宽度、背景照片的
-  offsetX/Y 与 radius 都是**原图尺度像素**。预览会先降采样解码再交给 Worker，
-  所以换算系数必须是 `pxScale = scale（到解码位图）× sourceScale（解码 ÷ 原图）`；
-  `renderPreview` 已把 sourceScale 放进 `RenderJob`，预览端用
-  `resultPhoto.size.w / resultPhoto.nativeW` 求同一个系数（裁剪页用
-  `resultMap.w / 旋转包围盒原生宽`）。禁止退回 `resultPhoto.renderScale`
-  （只到解码位图）或直接用 `scale`——缩放补渲、或换成原图尺寸不同的照片时，
-  会表现为背景照片圆角 / 位移与水印偏移漂移，导出对不上
+- **水印数值基准（动水印几何前必读）**：图层 `offsetX/Y`、边框四边宽度、
+  背景层 `offsetX/Y` 与 `radius` 都是**长边 1000px 参考画布上的设计像素**
+  （`core/wmUnits.ts` 的 `WM_REF_LONG`），不是原图像素。渲染时统一乘
+  `wmUnit(照片宽, 照片高) = max(w,h) / 1000`，所以同一套水印在 1000px 样张与
+  6000px 原图上的比例完全一致；界面数字永远不随照片变化（`LayerEditor` 的
+  文字大小也按 1000 基准显示）。`layout.ts` / `drawLayers` 内部自己按传入的
+  画布长边求系数，**不要再引入 pxScale / sourceScale / renderScale**——
+  预览降采样、导出全分辨率、缩略图各自按自己的画布长边算，结果天然一致。
+  拖动写回必须除以同一个 `wmUnit`：预览/工作室用 `wmRect`（有背景时是照片
+  矩形），背景照片拖动用 `resultPhoto.size`（photoScale 之前），缩略图与
+  工作室的边框扩张同样按照片长边折算。旧值原样沿用（40 仍是 40）。
 - **版本号比较用 `compareVersions`**（`core/updater.ts`）：预发布标识符按
   字母 / 数字自然切段，数字段按数值比较，`beta10 > beta9`；不要再写整段
   字典序比较（会判反）。版本列表排序、`isNewer` 与降级判定共用这一份
@@ -143,7 +151,7 @@
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
-  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-11-30 实测，用 --json 取完整命中，文字报告会截断），复扫不新增即通过（文档里作为功能示例的 emoji 不计入）；
+  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-12-01 复测，用 --json 取完整命中，文字报告会截断），复扫不新增即通过（文档里作为功能示例的 emoji 不计入；`ReleaseNotes` 的列表圆点与行内代码等宽已按 id 钉住）；
   圆形控件沿用 `deslop-ignore-next-line 19` 钉住
 - **自定义锚点几何（动水印定位前必读）**：`core/layout.ts` 的 `layerAnchor`
   是锚点解析的唯一入口；`measureLayer` / `layerPivot` 多了一个 `layers` 参数，
@@ -154,7 +162,7 @@
   预览叠加层、工作室（`wmSpace`）与命中 / 拖动 / 吸附都换算到照片坐标，
   背景外扩不应改变水印锚点。预览必须传 `resolvedLayers()` 的令牌解析副本，
   否则父级文字尺寸与绘制不一致；自由坐标存 `anchorX/Y` 百分比，像素偏移
-  仍是原图尺度。**拖动钳制基准是整幅合成画布**（`-region.x .. resultMap.w -
+  仍是长边 1000px 基准的设计像素（见「水印数值基准」）。**拖动钳制基准是整幅合成画布**（`-region.x .. resultMap.w -
   region.x`），有背景时水印允许拖到照片之外；**选中框手柄**统一由
   `layerHandles(box, rotateDist)` 生成，预览用 DOM 手柄、工作室画在样张上，
   缩放按到框中心距离比、旋转按角度差，松手取整
@@ -230,7 +238,8 @@
   （项目扫描完成）再 `gotoSubPage('projects')`**——否则新页用上一目录的
   项目数撑高度，扫描结果随后突变，正好砸在高度过渡收尾上（项目数不同时
   那一下卡顿的根因）；扫描期间忽略重复点击并只在被点行显示转圈
-- **更新链路实现要点**：更新状态机在 `stores/updater.ts` 全局常驻（设置页
+- **更新链路实现要点**：更新弹窗与版本列表的说明统一用 `ui/ReleaseNotes`
+  （小节 / 条目 / 加粗 / 行内代码，先转义再渲染）；更新状态机在 `stores/updater.ts` 全局常驻（设置页
   是 v-if 覆盖页，局部状态会让下载与读秒安装随切页丢失）；更新弹窗
   `UpdateDialog.vue` 与版本列表 `VersionListDialog.vue` 都挂在 App.vue 全局层；
   检查到新版本自动弹出更新弹窗，动作（下载/暂停/继续/取消/安装）收敛在弹窗内，
@@ -336,7 +345,9 @@
   （`LibraryLayoutPanel.vue`，仿 `ProjectCardLayoutPanel`），设置页「预览」与
   列表栏自带的 `AppPopover` 共用——栏内入口底部形态在底栏、侧边形态在标题栏
   （标题栏的按钮外层 `@pointerdown.stop`，否则一点开浮层就开始跟拖动手势）。
-  窄屏 ≤900px 一律按底部渲染（没有侧边空间）。**DOM 结构**：`LibraryStrip`
+  **移动端竖屏一律底部、横屏才允许侧边**（`core/viewport.ts` 的
+  `sideLibraryUsable`；竖屏选侧边由 `LibraryLayoutPanel` 提示并回到底部）。
+  **DOM 结构**：`LibraryStrip`
   是 `.view-main` 的列子元素（`.workspace` 的兄弟），侧边形态靠 `position:
   absolute` + 内联 `width` / `transform`（来自 App 的 `libraryStyle`）浮在工作区
   一侧——不要再用 Teleport：目标元素在 v-show 下虽是 display:none，但 Teleport
@@ -406,6 +417,31 @@
   由 `collectProjectNames` 回磁盘读各目录清单对回，对不上的显示「其他项目」。
   `WatermarkStorage.vue` 进入水印分组才统计，先出快速版再补全名称。
   键前缀统一在 `core/watermarkKeys.ts`，store 与统计共用，不要各写各的
+- **移动端布局（`core/viewport.ts`）**：`isLandscape` / `isNarrow` 由
+  matchMedia 驱动并兜底监听 resize / orientationchange；`bottomPanels`
+  = 移动端竖屏或桌面窄窗，`sideLibraryUsable` = 非移动端或横屏。App.vue
+  只在根节点挂 `.panels-bottom`，**底部形态的样式全部写成
+  `.app.panels-bottom …`，不要再加 `@media (max-width: 900px)`**——媒体查询
+  与 JS 各判一套时，旋转后会出现面板形态与样式不一致。横屏短屏
+  （`orientation: landscape and max-height: 520px`）只收上下留白，
+  左右留白必须与 `PANEL_EDGE` / `LIBRARY_EDGE = 12` 保持一致，否则吸附错位
+- **移动端图片装载**：`core/fs.ts` 的 `readImageBlob` 在安卓端优先用
+  `Filesystem.getUri` + `Capacitor.convertFileSrc` 走本地 URL 流式 fetch，
+  失败回落到 base64 桥；返回 `{ blob, head }`，格式按 head 魔数识别后再
+  `blob.slice` 补 MIME（不复制数据）。`stores/workspace.ts` 的 `hydrateRef`
+  负责**同一张照片的并发读取去重**（`inflight` Map），后台补齐队列与
+  `ensureImageLoaded` 必须都走它。加载态：`PreviewCanvas` 的 `activeLoading`
+  居中转圈，`LibraryStrip.thumbLoading` 呼吸占位，只在「blob 还没读入」时显示，
+  解码失败不要一直转
+- **更新日志渲染**：`ui/ReleaseNotes.vue` 把 Release 说明（CHANGELOG 版本段）
+  解析成 `###` 小节 / `-` 条目 / `**加粗**` / 行内代码四种，先 `escapeHtml`
+  再拼标记（**禁止直接 v-html 原始文本**）。更新弹窗与版本列表共用这一份，
+  `compact` 只收紧字号行距。CHANGELOG 的版本段继续用 `### 新增 / 改进 / 修复`
+  与 `- **重点**：说明` 的写法，两端就能直接排版
+- **悬停反馈**：`--dur-hover` 是 110ms（颜色 / 边框 / 底色），形状变化另给
+  160–420ms；**悬停里不要改 width / height / filter 等触发布局或整层重采样的
+  属性**——面板展开把手已从宽度过渡改成位移。项目封面放大 420ms、logo 200ms，
+  再长就会明显拖在指针后面
 - **commit 规范**：中文，`feat|fix: 描述（版本号）` 格式，正文分点；
   完成任务即 commit、**暂不推送**（推送由用户决定）
 - **验收边界**：Tauri WebView 的 UI 用 computer-use 抓不到，真机效果

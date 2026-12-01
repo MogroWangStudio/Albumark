@@ -321,6 +321,11 @@ function onThumbUp(): void {
   // 结算留在 click 里：没有拖动时按勾选处理，拖动后忽略 click
 }
 
+/** 缩略图占位是否正在等待文件读入：还没读到原文件（不是解码失败）才转圈 */
+function thumbLoading(item: { thumbUrl: string; blob: Blob | null; missing?: boolean }): boolean {
+  return !item.thumbUrl && !item.missing && !item.blob
+}
+
 const marqueeStyle = computed(() => {
   const m = marquee.value
   return m
@@ -407,8 +412,10 @@ watch(
         @pointercancel="onThumbUp"
         @contextmenu.stop="emit('photoCtx', $event, item.id)"
       >
+        <!-- 文件尚未读入：占位呼吸，不转圈——一屏几十个转圈反而更吵 -->
+        <span v-if="thumbLoading(item)" class="skel" aria-hidden="true" />
         <img
-          v-if="item.thumbUrl"
+          v-else-if="item.thumbUrl"
           :src="item.thumbUrl"
           :alt="item.name"
           draggable="false"
@@ -653,6 +660,22 @@ watch(
 /* 按原画幅显示：格子尺寸不变，照片完整显示不裁切，四周留边 */
 .thumb.native img {
   object-fit: contain;
+}
+.thumb .skel {
+  position: absolute;
+  inset: 0;
+  background: var(--hover);
+  animation: thumb-wait 1.4s var(--ease-soft) infinite;
+  pointer-events: none;
+}
+@keyframes thumb-wait {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
 }
 .thumb.missing {
   display: grid;

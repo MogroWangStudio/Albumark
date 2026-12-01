@@ -26,7 +26,8 @@ const icons: Record<Toast['tone'], typeof Info> = {
 <style scoped>
 .toasts {
   position: fixed;
-  top: calc(14px + var(--safe-top));
+  /* 让开标题栏：顶部提示压住 logo 与工具胶囊时，既看不清提示也点不到按钮 */
+  top: calc(46px + var(--safe-top) + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 100;

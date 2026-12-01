@@ -245,6 +245,7 @@ const messages: Record<string, string> = {
   "历史版本": "Historique des versions",
   "查看全部已发布版本，可就地更新或降级": "Parcourir toutes les versions publiées pour mettre à jour ou rétrograder sur place",
   "形态": "Affichage",
+  "侧边形态仅在横屏可用，竖屏会先按底部显示。": "La disposition latérale n'est disponible qu'en paysage ; en portrait, la barre du bas est utilisée.",
   "按原画幅显示": "Afficher au format d’origine",
   "标注画幅比": "Indiquer le ratio",
   "状态图标大小": "Taille des icônes d’état",

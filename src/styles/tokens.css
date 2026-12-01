@@ -57,7 +57,9 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
-  --dur-hover: 180ms;
+  /* 悬停反馈必须「一碰就到」：180ms 的迟滞在密集的按钮 / 列表里会被读成
+     慢半拍，110ms 既保留颜色过渡、又不超过感知延迟的门槛 */
+  --dur-hover: 110ms;
   --dur: 220ms;
   --dur-slow: 380ms;
 

@@ -29,6 +29,7 @@ import WorkspacePage from '@/components/WorkspacePage.vue'
 import AppTabs from '@/components/ui/AppTabs.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
 import { isCapacitor, isTauri, pickImagePaths } from '@/core/platform'
+import { bottomPanels, sideLibraryUsable } from '@/core/viewport'
 import { isImportableImage } from '@/core/imageFormat'
 import { useDockDrag, type DockSide } from '@/core/dockdrag'
 import { baseName } from '@/core/fs'
@@ -216,12 +217,7 @@ async function watchNativeDrop(): Promise<void> {
 
 /* ---------- 悬浮面板：操作面板与侧边照片栏，各贴一侧，可按住标题栏拖动换边 ---------- */
 
-/** 窄屏（≤900px）：两块面板都走底部形态，不拖动、不吸附 */
-const narrowQuery =
-  typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(max-width: 900px)')
-    : null
-const isNarrow = ref(!!narrowQuery?.matches)
+/** 底部形态（桌面窄窗口 / 移动端竖屏）：两块面板都不拖动、不吸附 */
 
 const PANEL_W = 342
 const PANEL_EDGE = 12
@@ -241,8 +237,10 @@ const librarySide = ref<DockSide>('left')
 
 const other = (s: DockSide): DockSide => (s === 'left' ? 'right' : 'left')
 
-/** 侧边照片栏形态：设置选了侧边，且不在窄屏（窄屏没有侧边空间，一律按底部渲染） */
-const sideLibrary = computed(() => settings.libraryBar === 'side' && !isNarrow.value)
+/** 侧边照片栏形态：设置选了侧边，且当前方向允许（移动端仅横屏，竖屏按底部渲染） */
+const sideLibrary = computed(
+  () => settings.libraryBar === 'side' && !bottomPanels.value && sideLibraryUsable.value,
+)
 
 const libraryWidth = computed(
   () =>
@@ -260,7 +258,7 @@ const panelDrag = useDockDrag({
   width: () => PANEL_W,
   edge: PANEL_EDGE,
   side: panelSide,
-  disabled: isNarrow,
+  disabled: bottomPanels,
   onSettle: (side) => {
     if (sideLibrary.value && librarySide.value === side) libraryDrag.relocate(other(side))
   },
@@ -297,7 +295,7 @@ watch(wsEl, (el) => {
 
 /** 位置壳的样式：只承担水平位移（拖动与吸附都落在它身上）；窄屏下交给底部形态的 CSS */
 const panelWrapStyle = computed(() =>
-  isNarrow.value ? undefined : { transform: `translateX(${panelDrag.x.value}px)` },
+  bottomPanels.value ? undefined : { transform: `translateX(${panelDrag.x.value}px)` },
 )
 /** 侧边照片栏：绝对定位在工作区一侧，宽度随「列数 × 缩略图」设置变化，位移来自吸附手势 */
 const libraryStyle = computed(() => ({
@@ -307,7 +305,7 @@ const libraryStyle = computed(() => ({
 
 /** 操作面板展开时让出的宽度（0 = 面板收起 / 未进项目 / 移动端底部形态） */
 const panelInset = computed(() =>
-  inProject.value && panelOpen.value && !isNarrow.value ? PANEL_W + PANEL_EDGE * 2 : 0,
+  inProject.value && panelOpen.value && !bottomPanels.value ? PANEL_W + PANEL_EDGE * 2 : 0,
 )
 
 /** 侧边照片栏展开时让出的宽度 */
@@ -332,7 +330,7 @@ const insetRight = computed(() => {
 
 /** 移动端底部抽屉弹起时让出的高度：预览中心上移到抽屉上方的剩余区域 */
 const panelBottomInset = computed(() => {
-  if (!inProject.value || !panelOpen.value || !isNarrow.value) return 0
+  if (!inProject.value || !panelOpen.value || !bottomPanels.value) return 0
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800
   return Math.min(vh * 0.46, 430) + 30
 })
@@ -481,7 +479,6 @@ onMounted(async () => {
   document.addEventListener('contextmenu', onGlobalContextMenu)
   window.addEventListener('pagehide', flushWorkspace)
   document.addEventListener('visibilitychange', onVisChange)
-  narrowQuery?.addEventListener('change', onNarrowChange)
   if (isTauri) void watchNativeDrop()
   if (isCapacitor) {
     try {
@@ -558,10 +555,6 @@ function onVisChange(): void {
   if (document.visibilityState === 'hidden') flushWorkspace()
 }
 
-function onNarrowChange(e: MediaQueryListEvent): void {
-  isNarrow.value = e.matches
-}
-
 function onKeydown(e: KeyboardEvent): void {
   const t = e.target as HTMLElement | null
   const typing =
@@ -614,7 +607,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('contextmenu', onGlobalContextMenu)
   window.removeEventListener('pagehide', flushWorkspace)
   document.removeEventListener('visibilitychange', onVisChange)
-  narrowQuery?.removeEventListener('change', onNarrowChange)
   void capBack?.remove()
   capBack = null
   wsRo?.disconnect()
@@ -627,6 +619,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="app"
+    :class="{ 'panels-bottom': bottomPanels }"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -910,7 +903,11 @@ onBeforeUnmount(() => {
   backdrop-filter: var(--blur-material);
   -webkit-backdrop-filter: var(--blur-material);
   color: var(--text-3);
-  transition: color var(--dur-hover) var(--ease-soft), width var(--dur-hover) var(--ease-soft);
+  /* 悬停只做位移与颜色：宽度过渡会触发布局，还要让 backdrop-filter 每帧
+     重新采样，是把手拖慢的直接原因 */
+  transition:
+    color var(--dur-hover) var(--ease-soft),
+    transform 160ms var(--ease-soft);
 }
 .panel-tab.side-right {
   right: 0;
@@ -924,7 +921,12 @@ onBeforeUnmount(() => {
 }
 .panel-tab:hover {
   color: var(--text);
-  width: 26px;
+}
+.panel-tab.side-right:hover {
+  transform: translateY(-50%) translateX(-4px);
+}
+.panel-tab.side-left:hover {
+  transform: translateY(-50%) translateX(4px);
 }
 .drop-ring {
   position: fixed;
@@ -1012,38 +1014,51 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 900px) {
-  .inspector-wrap {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: calc(8px + var(--safe-bottom));
-    width: auto;
-    height: min(46vh, 430px);
-    transform: none !important;
-  }
-  .inspector.closed,
-  .inspector-wrap.side-left .inspector.closed {
-    transform: translateY(calc(100% + 12px));
-  }
-  .panel-tab {
-    top: auto;
-    bottom: calc(14px + var(--safe-bottom));
-    transform: none;
-    width: 56px;
-    height: 22px;
-    border-radius: 10px 10px 0 0;
-    border: 1px solid var(--line);
-    border-bottom: none;
-  }
-  .panel-tab.side-right {
-    right: 0;
-  }
-  .panel-tab.side-left {
-    left: 0;
-  }
-  .panel-tab:hover {
-    width: 56px;
+/* 底部形态：由 core/viewport.ts 的 bottomPanels 驱动根节点类——
+   桌面窄窗口与移动端竖屏共用这一套；旋转后 JS / CSS 不会各判一套。
+   移动端横屏保持侧边悬浮面板，把有限的纵向空间留给预览。 */
+.app.panels-bottom .inspector-wrap {
+  top: auto;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--safe-bottom));
+  width: auto;
+  height: min(46vh, 430px);
+  transform: none !important;
+}
+.app.panels-bottom .inspector.closed,
+.app.panels-bottom .inspector-wrap.side-left .inspector.closed {
+  transform: translateY(calc(100% + 12px));
+}
+.app.panels-bottom .panel-tab {
+  top: auto;
+  bottom: calc(14px + var(--safe-bottom));
+  transform: none;
+  width: 56px;
+  height: 22px;
+  border-radius: 10px 10px 0 0;
+  border: 1px solid var(--line);
+  border-bottom: none;
+}
+.app.panels-bottom .panel-tab.side-right {
+  right: 0;
+}
+.app.panels-bottom .panel-tab.side-left {
+  left: 0;
+}
+.app.panels-bottom .panel-tab:hover {
+  width: 56px;
+  transform: none;
+}
+
+/* 横屏手机：上下留白收紧，把高度让给面板内容与照片 */
+@media (orientation: landscape) and (max-height: 520px) {
+  /* 只收上下留白：左右留白与 core/dockdrag 的吸附边缘是同一个数值
+     （LIBRARY_EDGE / PANEL_EDGE = 12），改了一侧会让面板吸附错位 */
+  .inspector-wrap,
+  .strip.side {
+    top: 6px;
+    bottom: 6px;
   }
 }
 </style>
