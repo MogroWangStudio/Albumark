@@ -185,9 +185,17 @@ function parseAtom(xml: string): FeedEntry[] {
 }
 
 /** HTML → 纯文本：parse 成独立文档取 textContent（外部内容绝不注入页面 DOM）。
- *  块级元素后补换行——textContent 直接拼接会把列表/段落粘成一坨；截 3000 字符 */
+ *  块级元素后补换行——textContent 直接拼接会把列表/段落粘成一坨。
+ *  标题与列表项额外补 `### ` / `- ` 标记：更新弹窗靠这两个标记分小节与条目，
+ *  只补换行会让说明退化成一串没有层级的段落（摘要源兜底时走这条路径）。 */
 function htmlToText(html: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const li of Array.from(doc.body.querySelectorAll('li'))) {
+    li.insertBefore(doc.createTextNode('- '), li.firstChild)
+  }
+  for (const h of Array.from(doc.body.querySelectorAll('h1,h2,h3,h4,h5,h6'))) {
+    h.insertBefore(doc.createTextNode('### '), h.firstChild)
+  }
   for (const el of doc.body.querySelectorAll('p,li,div,h1,h2,h3,h4,h5,h6,tr,blockquote,pre')) {
     el.after(doc.createTextNode('\n'))
   }
