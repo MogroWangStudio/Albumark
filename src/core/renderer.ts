@@ -46,7 +46,14 @@ export class RenderClient {
       (e: MessageEvent<{ id: number } & RenderReply>) => {
         const { id, err, ...rest } = e.data
         const p = this.pending.get(id)
-        if (!p) return
+        if (!p) {
+          // 迟到的结果（已超时 / 已关闭）：没人接手，位图必须就地释放，
+          // 否则每超时一次就泄漏一张全尺寸位图与一份合成结果
+          const orphan = rest as { bitmap?: ImageBitmap; srcBack?: ImageBitmap }
+          orphan.bitmap?.close()
+          orphan.srcBack?.close()
+          return
+        }
         this.pending.delete(id)
         if (err !== undefined) {
           // 失败任务仍会归还源位图：主线程侧不再使用它，必须释放，
@@ -87,7 +94,7 @@ export class RenderClient {
         this.pending.delete(id)
         reject(new Error('渲染超时（worker 无回应）'))
       }, RenderClient.WATCHDOG_MS)
-      this.pending.set(id, {
+      const entry: Pending = {
         resolve: (v) => {
           if (settled) return
           settled = true
@@ -100,8 +107,16 @@ export class RenderClient {
           clearTimeout(watchdog)
           reject(e)
         },
-      })
-      this.worker?.postMessage({ job: { ...job, id } }, transfer)
+      }
+      this.pending.set(id, entry)
+      try {
+        this.worker?.postMessage({ job: { ...job, id } }, transfer)
+      } catch (err) {
+        // 传输失败（结构化克隆拒绝 / Worker 已死）：任务从未进入队列，
+        // 原样拒绝；源位图仍在本线程，由调用方负责释放
+        this.pending.delete(id)
+        entry.reject(err)
+      }
     })
   }
 
@@ -154,21 +169,28 @@ export class RenderClient {
     format: 'jpg' | 'png',
   ): Promise<{ bytes: ArrayBuffer; width: number; height: number }> {
     const src = await createImageBitmap(blob)
-    const res = await this.request(
-      {
-        bitmap: src,
-        assets,
-        layers,
-        adjustments,
-        crop,
-        maxSize,
-        quality,
-        want: format === 'png' ? 'png' : 'jpeg',
-      },
-      [src],
-    )
-    if (!res.bytes) throw new Error('导出渲染失败')
-    return { bytes: res.bytes, width: res.width ?? 0, height: res.height ?? 0 }
+    try {
+      const res = await this.request(
+        {
+          bitmap: src,
+          assets,
+          layers,
+          adjustments,
+          crop,
+          maxSize,
+          quality,
+          want: format === 'png' ? 'png' : 'jpeg',
+        },
+        [src],
+      )
+      if (!res.bytes) throw new Error('导出渲染失败')
+      return { bytes: res.bytes, width: res.width ?? 0, height: res.height ?? 0 }
+    } catch (err) {
+      // 成功时源位图随 srcBack 归还、由 Worker 侧释放；失败时它要么已转移
+      // （close 是空操作），要么因克隆失败仍在本线程——不关就泄漏一张全尺寸位图
+      src.close()
+      throw err
+    }
   }
 
   terminate(): void {

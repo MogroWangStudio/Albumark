@@ -296,6 +296,23 @@ function startAvailAnim(target: Rect): void {
 const availCx = (): number => avail.x + avail.w / 2
 const availCy = (): number => avail.y + avail.h / 2
 
+/**
+ * 加载动画的位置框：与底图共用同一块「可用区域」——竖屏让开底部面板，
+ * 横屏让开左右两块面板，动画就落在照片将要出现的那片空白中心。
+ * 可用区域尚未量出时返回 undefined，退回 CSS 的整框居中。
+ */
+const loaderBox = computed(() => {
+  if (avail.w <= 0 || avail.h <= 0) return undefined
+  return {
+    left: `${avail.x}px`,
+    top: `${avail.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+    width: `${avail.w}px`,
+    height: `${avail.h}px`,
+  }
+})
+
 watch(
   [() => props.insetLeft, () => props.insetRight, () => props.panelBottomInset, () => view.w, () => view.h],
   () => {
@@ -2634,9 +2651,10 @@ onBeforeUnmount(() => {
         />
         <canvas ref="cvOverlay" class="canvas overlay" aria-hidden="true" />
       </div>
-      <!-- 原文件读入中 / 首帧合成中：过了宽限期还没好才出现的居中加载态 -->
+      <!-- 原文件读入中 / 首帧合成中：过了宽限期还没好才出现的加载态，
+           居中于「可用区域」而非整个画框 -->
       <Transition name="fade">
-        <div v-if="loaderVisible" class="load-view" role="status">
+        <div v-if="loaderVisible" class="load-view" :style="loaderBox" role="status">
           <span class="load-ring" aria-hidden="true" />
           <p>{{ loaderText }}</p>
         </div>
@@ -2899,9 +2917,10 @@ onBeforeUnmount(() => {
   font-size: calc(11px * var(--ui-zoom, 1));
   color: var(--text-2);
 }
-/* 源文件失联占位：居中说明 + 重定位入口，压住无内容可渲染的画布 */
+/* 加载态：在照片将要出现的空白区域居中（位置由内联样式给出） */
 .load-view {
   position: absolute;
+  /* 兜底铺满画框；量出可用区域后由内联 left/top/width/height 接管 */
   inset: 0;
   z-index: 1;
   display: flex;
@@ -2942,6 +2961,7 @@ onBeforeUnmount(() => {
     border-left-color: var(--accent);
   }
 }
+/* 源文件失联占位：居中说明 + 重定位入口，压住无内容可渲染的画布 */
 .missing-view {
   position: absolute;
   inset: 0;

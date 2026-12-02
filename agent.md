@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta19**（2026-12-02）。
+**2.0.0-beta20**（2026-12-02）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -18,7 +18,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`wmUnits`（水印数值的长边 1000px 基准与换算）、`viewport`（移动端横竖屏 / 桌面窄窗的唯一判定，驱动 `.panels-bottom`；`mobileLandscape` = 移动端横屏形态）、`cropFactor`（35mm 等效焦距换算：相机直写值 → 机身画幅表 → 焦平面尺寸）、`systemBars`（安卓系统栏：图标随主题、状态栏横屏折叠，Capacitor 8 内置 SystemBars 插件）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`wmUnits`（水印数值的长边 1000px 基准与换算）、`viewport`（移动端横竖屏 / 桌面窄窗的唯一判定，驱动 `.panels-bottom`；`mobileLandscape` = 移动端横屏形态）、`cropFactor`（35mm 等效焦距换算：相机直写值 → 机身画幅表 → 焦平面尺寸）、`systemBars`（安卓系统栏**图标明暗**随主题，Capacitor 8 内置 SystemBars 插件；状态栏显隐在原生 `MainActivity.applyImmersiveBars`，见「移动端横屏形态」）、`assetData`（水印素材的入库形态：超预算的 dataUrl 逐级降采样，localStorage 写不下时明确提示而不是静默丢配置）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / `isLocale` 白名单 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文，8 语字典）、`messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts`（按域拆分的词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量/照片墙抽样 `wallPhotos`）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
 | `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker / ReleaseNotes…） |
@@ -78,14 +78,17 @@
    水印 / 边框 / 背景照片几何按「长边 1000px 基准」等比换算，缩放补渲
    不改变构图（见「水印数值基准」）；**预览加载态覆盖「原文件读入中 → 首帧
    合成中」两段**，合成完成后画面淡入，够快时不出动画直接替换（见「预览上屏
-   状态机」）；缩略图呼吸占位（安卓走本地文件 URL 流式读取，见「移动端图片
-   装载」）；**裁剪页不渲染任何水印**（文字 / 图片 / 边框 / 背景一概不画，只剩
+   状态机」）；加载动画居中于 `avail`（可用区域）——竖屏让开底部面板、横屏
+   让开左右两块面板，不是整个画框；缩略图呼吸占位（安卓走本地文件 URL 流式
+   读取，见「移动端图片装载」）；**裁剪页不渲染任何水印**（文字 / 图片 / 边框 / 背景一概不画，只剩
    照片与裁剪框，退出后恢复）；进出裁剪页保持缩放与位置；失联照片渲染区占位
    （`PreviewCanvas.vue` 的 missing-view，relink 事件由 App.vue 的
    relinkOne 处理）
 5. **操作面板与导出**：水印/调节/裁剪/导出四页签；导出范围自选（全部
    选择/取消全选/框选弹窗 `ExportPickDialog.vue`——拖框相交 + Shift 连续
-   选段）、预计大小实算、JPG 保留 EXIF
+   选段）、预计大小实算、JPG 保留 EXIF；**导出并发按像素数限流**
+   （`core/exporter.ts` 的 `safeClients`，单张峰值约 17 B/px、预算 1GB，
+   24MP 最多 2 路），调色中间缓冲一律 8 位
 6. **设置与通用**：**语言**（侧边栏第一位；简体中文 / 繁體中文 / English /
    Français / Deutsch / Español / 日本語 / 한국어 八种，首次按系统语言，
    繁体地区优先繁體中文）· 九款主题（含跟随系统，**当前主题的色卡以强调色
@@ -122,7 +125,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta19 = versionCode 34，每版 +1）。
+  （versionName + versionCode；2.0.0-beta20 = versionCode 35，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -464,12 +467,18 @@
   只收上下留白，左右留白必须与 `PANEL_EDGE` / `LIBRARY_EDGE = 12` 保持一致，
   否则吸附错位
 - **移动端横屏形态（`mobileLandscape`）**：三件事都挂在同一个判定上，改一处
-  要同步看另外两处——① **状态栏折叠**：`core/systemBars.ts` 在横屏调
-  `SystemBars.hide({ bar: 'StatusBar' })`、竖屏 `show`，图标明暗随主题；主题与
-  可见性都没变时不过桥（设置项的 watchEffect 很频繁），回前台强制重发；
-  样式与状态栏互不依赖，一方失败不拖住另一方。原生主题 `AppTheme.NoActionBar`
-  （values 与 values-night 两份）声明了 `windowLayoutInDisplayCutoutMode =
-  shortEdges`，否则状态栏折叠后系统会把窗口整体让出一条黑边。② **顶栏贴边**：
+  要同步看另外两处——① **状态栏沉浸式**：显隐在原生
+  `MainActivity.applyImmersiveBars()`，`onCreate` / `onConfigurationChanged` /
+  `onResume` 三处调用，横屏 `hide(statusBars())`、竖屏 `show`，并设
+  `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`——下滑唤出的是**临时浮层**，掠过即隐、
+  不重新布局（页面尺寸不变）。**不要再改回前端调 `SystemBars.hide/show`**：
+  旋转时 Activity 不重建、原生已按新方向布局，经 WebView 桥下发的显隐会晚一拍，
+  页面先按「状态栏还在」的安全区排版；插件默认行为则是下滑后常驻展开并重新
+  布局，正是「下滑一下页面就变矮」的来源。`core/systemBars.ts` 现在只负责
+  **图标明暗**（`setStyle`，主题没变不过桥，回前台强制重发）。原生主题
+  `AppTheme.NoActionBar`（values 与 values-night 两份）声明了
+  `windowLayoutInDisplayCutoutMode = shortEdges`，否则状态栏收起后系统会把窗口
+  整体让出一条黑边。② **顶栏贴边**：
   `AppTitleBar` 的 `.titlebar.mobile-landscape` 左内边距固定 12px（与悬浮面板
   同宽），不再叠加 `--safe-left`；右侧仍保留 `--safe-right`（可能是导航栏）。
   ③ **预览铺满**：`PreviewCanvas` 的 `.frame.edge-to-edge` 去掉左右安全区，
@@ -500,9 +509,24 @@
   已切走）一律作废并释放位图，不得再动画面或改 `paint`
 - **更新日志渲染**：`ui/ReleaseNotes.vue` 把 Release 说明（CHANGELOG 版本段）
   解析成 `###` 小节 / `-` 条目 / `**加粗**` / 行内代码四种，先 `escapeHtml`
-  再拼标记（**禁止直接 v-html 原始文本**）。更新弹窗与版本列表共用这一份，
-  `compact` 只收紧字号行距。CHANGELOG 的版本段继续用 `### 新增 / 改进 / 修复`
-  与 `- **重点**：说明` 的写法，两端就能直接排版
+  再拼标记（**禁止直接 v-html 原始文本**）。小节是**大号粗体标题**
+  （15px / 650，正文 13px），条目是 `<ol>` 语义的**编号列表**（视觉编号 1.
+  2. 3. 由组件输出，每小节各自从 1 开始），编号列与内容列分栏、折行对齐到
+  文字。更新弹窗与版本列表共用这一份，`compact` 只收紧字号行距。
+  **上游 `core/updater.ts` 的 `sanitizeReleaseNotes` 必须保留结构**：它只去掉
+  HTML / 图片 / 链接 / 分隔线 / Full Changelog 行，把标题归一成 `###`、列表
+  标记归一成 `- `；不要改回「抹平标记」的纯文本化——那样前端拿到的是一整段
+  没有小节的文字。CHANGELOG 的版本段继续用 `### 新增 / 改进 / 修复` 与
+  `- **重点**：说明` 的写法，两端就能直接排版
+- **渲染 Worker 的素材顺序（改 `render.worker.ts` 前必读）**：每个任务的
+  `assetCache` 同步（清理 + 解码）必须发生在**任何绘制之前**。背景水印导出
+  路径（`composeBg`）先画背景与图片水印、再合成照片，素材表若在绘制之后才
+  更新，用的是上一个任务的素材——每批前几张（每个并行 Worker 各一张）会整层
+  缺图。素材按任务做并集清理，同一 Worker 连续处理多张只解码一次
+- **导出内存预算**：`core/adjust.ts` 的模糊 / 降噪中间缓冲一律用
+  `Uint8ClampedArray`（8 位，量化误差 < 1 级），不要改回 Float32——24MP 单张
+  峰值会从 0.22GB 涨回 0.9GB。`runExport` 的路数由 `safeClients()` 按照片像素
+  数反推（约 17 B/px，预算 1GB），不要再写死 4 路
 - **悬停反馈**：`--dur-hover` 是 110ms（颜色 / 边框 / 底色），形状变化另给
   160–420ms；**悬停里不要改 width / height / filter 等触发布局或整层重采样的
   属性**——面板展开把手已从宽度过渡改成位移。项目封面放大 420ms、logo 200ms，

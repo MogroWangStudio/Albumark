@@ -97,10 +97,23 @@ export async function zipFoldersTo(
   write: (chunk: Uint8Array) => Promise<void>,
   onProgress?: (done: number, total: number, name: string) => void,
 ): Promise<void> {
-  const packed: { name: string; rel: string; abs: string }[] = []
+  // 顶层文件夹名在同一 ZIP 内必须唯一：两个工作目录下的同名项目若共用
+  // 一个前缀，条目会混进同一个文件夹，导入时互相覆盖
+  const seen = new Map<string, number>()
+  const uniqueName = (raw: string): string => {
+    const base = raw.trim() || 'Albumark'
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    return n === 1 ? base : `${base} ${n}`
+  }
+  const packed: { name: string; rel: string; root: string }[] = []
   for (const root of roots) {
+    const name = uniqueName(root.name)
     const files = await listFolder(root.path)
-    for (const rel of files) packed.push({ name: root.name, rel, abs: rel })
+    // 读文件用真实目录（root.path）；name 只是 ZIP 里的顶层文件夹名。
+    // 这里曾把两者混用，结果按「项目显示名」的相对路径去读文件——
+    // 批量导出因此整批失败
+    for (const rel of files) packed.push({ name, rel, root: root.path })
   }
   let chain: Promise<void> = Promise.resolve()
   const zip = new Zip((err, chunk) => {
@@ -112,7 +125,7 @@ export async function zipFoldersTo(
   })
   for (let i = 0; i < packed.length; i++) {
     const item = packed[i]
-    const bytes = await readFile(await joinPath(item.name, item.rel))
+    const bytes = await readFile(await joinPath(item.root, item.rel))
     // 条目名里的名字已做 sanitizeDirName（调用方保证），路径分隔用 POSIX 斜杠
     const entry = new ZipPassThrough(`${item.name}/${item.rel}`)
     zip.add(entry)

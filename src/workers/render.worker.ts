@@ -133,6 +133,24 @@ async function handle(job: RenderJob): Promise<void> {
     ctx.putImageData(image, 0, 0)
   }
 
+  // 素材位图必须先就位再绘制。过去这段同步放在绘制之后，导出的背景水印
+  // 路径（composeBg）取到的是**上一个任务**的素材表：每个 Worker 的第一个
+  // 任务没有素材，图片水印与自定义背景整层缺失；逐图不同素材时还会画成
+  // 上一张的图。缓存按任务做并集清理，同一 Worker 连续处理多张时只解码一次。
+  const keep = new Set(job.assets.map((x) => x.id))
+  for (const key of [...assetCache.keys()]) {
+    if (!keep.has(key)) assetCache.delete(key)
+  }
+  for (const asset of job.assets) {
+    if (!assetCache.has(asset.id)) {
+      try {
+        assetCache.set(asset.id, await createImageBitmap(asset.blob))
+      } catch {
+        /* 无效素材直接跳过 */
+      }
+    }
+  }
+
   // 背景水印存在时改变整条合成路径：边框从「扩展画布」改为「照片外围环带」，
   // 背景图铺满最终画布（照片 + 背景外扩），照片带缩放 / 偏移 / 圆角 / 阴影
   // 浮于其上，文字 / 图片水印在最上层。布局与绘制走 core/bg.ts 共享实现，
@@ -221,20 +239,6 @@ async function handle(job: RenderJob): Promise<void> {
       fw = next.width
       fh = next.height
       photoOffset = { x: photoOffset.x + bl, y: photoOffset.y + bt }
-    }
-  }
-
-  const keep = new Set(job.assets.map((x) => x.id))
-  for (const key of [...assetCache.keys()]) {
-    if (!keep.has(key)) assetCache.delete(key)
-  }
-  for (const asset of job.assets) {
-    if (!assetCache.has(asset.id)) {
-      try {
-        assetCache.set(asset.id, await createImageBitmap(asset.blob))
-      } catch {
-        /* 无效素材直接跳过 */
-      }
     }
   }
 

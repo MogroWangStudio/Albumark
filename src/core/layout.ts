@@ -128,11 +128,30 @@ export interface TextMetricsResult {
 /**
  * 文字排版度量：包围盒与实际绘制共用这一份结果，
  * 保证碰撞箱与文字本身贴合（行高只影响行间，不包裹首尾）。
+ *
+ * 结果按「字体串 + 字距 + 内容」缓存：字距要逐字累加，一段 40 字的文案
+ * 就是 40+ 次 measureText；平铺水印每个 tile 都要再测一遍，拖动时一帧
+ * 上千次调用，是叠加层跟手的直接瓶颈。字体 / 字距 / 内容任一变化才重测。
  */
-export function textMetrics(l: TextLayer, fontSize: number, ctx: Ctx2D): TextMetricsResult {
+interface Metrics {
+  lines: string[]
+  widths: number[]
+  ascent: number
+  descent: number
+  contentW: number
+}
+
+const METRICS_CACHE_MAX = 48
+const metricsCache = new Map<string, Metrics>()
+
+function measureLines(
+  l: TextLayer,
+  fontSize: number,
+  spacing: number,
+  ctx: Ctx2D,
+): Metrics {
   ctx.save()
   ctx.font = fontString(l, fontSize)
-  const spacing = (l.letterSpacing / 100) * fontSize
   const lines = l.content.split('\n')
   const widths: number[] = []
   let ascent = 0
@@ -151,16 +170,32 @@ export function textMetrics(l: TextLayer, fontSize: number, ctx: Ctx2D): TextMet
     descent = Math.max(descent, m.actualBoundingBoxDescent || fontSize * 0.24)
   }
   ctx.restore()
+  return { lines, widths, ascent, descent, contentW: Math.max(...widths, 0) }
+}
+
+export function textMetrics(l: TextLayer, fontSize: number, ctx: Ctx2D): TextMetricsResult {
+  const spacing = (l.letterSpacing / 100) * fontSize
+  const key = `${fontString(l, fontSize)}|${spacing.toFixed(3)}|${l.content}`
+  let m = metricsCache.get(key)
+  if (!m) {
+    m = measureLines(l, fontSize, spacing, ctx)
+    if (metricsCache.size >= METRICS_CACHE_MAX) {
+      // 插入序淘汰：旧字体 / 旧文案的度量不再需要
+      const oldest = metricsCache.keys().next().value
+      if (oldest !== undefined) metricsCache.delete(oldest)
+    }
+    metricsCache.set(key, m)
+  }
   const lh = fontSize * l.lineHeight
-  const n = Math.max(1, lines.length)
+  const n = Math.max(1, m.lines.length)
   return {
-    lines,
-    widths,
-    ascent,
-    descent,
+    lines: m.lines,
+    widths: m.widths,
+    ascent: m.ascent,
+    descent: m.descent,
     lh,
-    contentH: (n - 1) * lh + ascent + descent,
-    contentW: Math.max(...widths, 0),
+    contentH: (n - 1) * lh + m.ascent + m.descent,
+    contentW: m.contentW,
   }
 }
 

@@ -548,8 +548,10 @@ async function onAndroidBack(): Promise<void> {
 
 /** 防抖保存的兜底：切后台/页面隐藏时立即写出，防止 400ms 窗口内被系统杀掉丢数据 */
 function flushWorkspace(): void {
-  // 水印的防抖窗口是 500ms，和项目清单一起在这里兜底
+  // 三处防抖窗口各不相同：水印 500ms、调节 400ms、清单由 saveJson 防抖。
+  // 切后台 / 关窗 / 退出前统一在这里兜底，避免最后一个窗口内的改动丢掉
   wm.flushPersist()
+  adjust.flushPersist()
   void ws.flushSave().catch(() => undefined)
 }
 

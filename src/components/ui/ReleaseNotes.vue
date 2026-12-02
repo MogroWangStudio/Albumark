@@ -1,8 +1,12 @@
 <script setup lang="ts">
 /**
  * 更新日志渲染：把 Release 说明（就是 CHANGELOG 里的版本段）从纯文本排成
- * 可读的条目——`### 新增 / 改进 / 修复` 变成小节标题，`- ` 变成条目，
- * `**重点**` 变成加粗。外部内容一律先转义再拼标记，不注入原始 HTML。
+ * 可读的条目——`### 新增 / 改进 / 修复` 变成大号粗体小节标题，`- ` 变成
+ * **带编号（1. 2. 3.）的条目**，`**重点**` 变成加粗。外部内容一律先转义
+ * 再拼标记，不注入原始 HTML。
+ *
+ * 编号按小节各自从 1 开始：编号只在「这一组里第几条」的意义上存在，
+ * 跨小节累计反而会让「修复」从 8. 开始，失去逐条阅读的节奏。
  *
  * 不引入 Markdown 依赖：Release 说明只需要这四种语法（标题 / 列表 /
  * 加粗 / 行内代码），多一种都是负担。
@@ -102,10 +106,13 @@ const blocks = computed<Block[]>(() => {
 <template>
   <div class="notes" :class="{ compact }">
     <template v-for="(b, i) in blocks" :key="i">
-      <p v-if="b.kind === 'heading'" class="h" v-html="b.html" />
-      <ul v-else-if="b.kind === 'list'" class="ul">
-        <li v-for="(item, j) in b.items" :key="j" v-html="item" />
-      </ul>
+      <h4 v-if="b.kind === 'heading'" class="h" v-html="b.html" />
+      <ol v-else-if="b.kind === 'list'" class="list">
+        <li v-for="(item, j) in b.items" :key="j">
+          <span class="n" aria-hidden="true">{{ j + 1 }}.</span>
+          <span class="t" v-html="item" />
+        </li>
+      </ol>
       <p v-else class="p" v-html="b.html" />
     </template>
   </div>
@@ -132,54 +139,39 @@ const blocks = computed<Block[]>(() => {
   background: var(--hover);
   color: var(--text);
 }
-/* 小节标题：小一号、拉开字距，前面一枚强调色圆点——只做层级，不加底色 */
+/* 小节标题：靠字号与字重立层级（15px / 650，正文 13px / 400），
+   不加下划线、不套底色——标题本身已经是分组信号 */
 .h {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 14px 0 5px;
-  font-size: calc(11.5px * var(--ui-zoom, 1));
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--text-3);
+  margin: 18px 0 8px;
+  font-size: calc(15px * var(--ui-zoom, 1));
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 .h:first-child {
   margin-top: 0;
 }
-.h::before {
-  content: '';
-  flex: none;
-  width: 4px;
-  height: 4px;
-  /* 4px 的列表标记点，不是按钮 / 胶囊 */
-  /* deslop-ignore-next-line 19 */
-  border-radius: 50%;
-  background: var(--accent);
-}
-.ul {
+/* 条目：编号列 + 内容列，折行后对齐到文字而不回到编号下方 */
+.list {
   margin: 0;
   padding: 0;
   list-style: none;
+  display: grid;
+  gap: 6px;
 }
-.ul li {
-  position: relative;
-  padding-left: 12px;
-  margin: 0 0 4px;
+.list li {
+  display: grid;
+  grid-template-columns: 1.7em 1fr;
+  align-items: baseline;
 }
-.ul li:last-child {
-  margin-bottom: 0;
+.n {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92em;
+  color: var(--text-3);
 }
-.ul li::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 0.78em;
-  width: 3px;
-  height: 3px;
-  /* 3px 的条目圆点，同上 */
-  /* deslop-ignore-next-line 19 */
-  border-radius: 50%;
-  background: var(--line-strong);
+.t {
+  min-width: 0;
 }
 .p {
   margin: 0 0 6px;
@@ -193,10 +185,10 @@ const blocks = computed<Block[]>(() => {
   line-height: 1.65;
 }
 .compact .h {
-  margin: 10px 0 4px;
-  font-size: calc(11px * var(--ui-zoom, 1));
+  margin: 14px 0 6px;
+  font-size: calc(13.5px * var(--ui-zoom, 1));
 }
-.compact .ul li {
-  margin-bottom: 3px;
+.compact .list {
+  gap: 3px;
 }
 </style>

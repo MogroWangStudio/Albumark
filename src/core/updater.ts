@@ -389,23 +389,43 @@ const HTML_ENTITIES: Record<string, string> = {
 }
 
 /**
- * Release 正文是 Markdown，而更新弹窗 / 版本列表按纯文本排版（外部内容绝不
- * 注入 DOM）。这里只做「去标记」：标题、引用、列表符号、粗体、行内代码、
- * 链接与图片都还原成可读文本，不追求完整 Markdown 语义。
+ * Release 正文是 Markdown，而更新弹窗 / 版本列表按「小节标题 + 编号条目」
+ * 排版（见 components/ui/ReleaseNotes.vue，外部内容绝不注入 DOM）。
+ *
+ * 所以这里做的是**清洗**而不是「去标记」：HTML 与图片链接去掉，但
+ * `### 标题`、`- 条目`、`**加粗**`、`` `代码` `` 这些结构标记原样保留——
+ * 过去把它们一并抹平，前端拿到的是一段没有结构的纯文本，更新日志于是
+ * 挤成一大块、小节与条目全都看不出来。
  */
-function markdownToText(md: string): string {
-  let s = md.replace(/<[^>]+>/g, '')
+function sanitizeReleaseNotes(md: string): string {
+  let s = md.replace(/\r\n?/g, '\n')
+  // HTML 标签整段去掉（Release 正文里偶有 <br> / <img> / <details>）
+  s = s.replace(/<[^>]+>/g, '')
   for (const [k, v] of Object.entries(HTML_ENTITIES)) s = s.split(k).join(v)
+  // 图片只留替代文字；链接只留文字——弹窗里不可点，URL 只是噪音
   s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
-  s = s.replace(/^#{1,6}\s+/gm, '')
+  s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  // GitHub 自动生成的「Full Changelog」行不是版本内容
+  s = s.replace(/^\s*\*\*Full Changelog\*\*.*$/gim, '')
+  // 版本行（`## [2.0.0] - 日期`）在弹窗里已有版本去向，不重复成标题
+  s = s.replace(/^#{1,3}\s*\[?\d+\.\d+\.\d+[^\n]*$/gm, '')
+  // 标题统一成三级：渲染层只认「这是小节」，不区分原始层级
+  s = s.replace(/^#{1,6}\s*(.+)$/gm, '### $1')
+  // 引用去掉标记，内容保留
   s = s.replace(/^>\s?/gm, '')
-  s = s.replace(/^\s*[-*+]\s+/gm, '· ')
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '$1')
-  s = s.replace(/__([^_\n]+)__/g, '$1')
-  s = s.replace(/`([^`\n]+)`/g, '$1')
-  s = s.replace(/^\s*[-*_]{3,}\s*$/gm, '')
-  return s.replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000)
+  // 列表标记归一成 `- `（`*` / `+` / `•` 与手写的 `1. ` 都算；缩进保留，
+  // 续行靠缩进识别）。编号由渲染层按小节重新生成，不沿用原文的序号
+  s = s.replace(/^(\s*)[-*+•]\s+/gm, '$1- ')
+  s = s.replace(/^(\s*)\d{1,2}[.)]\s+/gm, '$1- ')
+  // 分隔线
+  s = s.replace(/^\s*(?:[-*_]\s*){3,}$/gm, '')
+  s = s.replace(/\n{3,}/g, '\n\n').trim()
+  // 超长说明截断在行边界上，不把一条说明切成半句
+  if (s.length > 4000) {
+    const cut = s.lastIndexOf('\n', 4000)
+    s = `${s.slice(0, cut > 0 ? cut : 4000).trimEnd()}…`
+  }
+  return s
 }
 
 /** 解析 REST 版本列表：跳过草稿，只保留可识别的 tag */
@@ -427,7 +447,7 @@ function parseApiReleases(json: string): ReleaseEntry[] {
       version,
       tag,
       url: typeof item.html_url === 'string' ? item.html_url : `${RELEASES_PAGE}/tag/${tag}`,
-      notes: typeof item.body === 'string' ? markdownToText(item.body) : '',
+      notes: typeof item.body === 'string' ? sanitizeReleaseNotes(item.body) : '',
       publishedAt: typeof item.published_at === 'string' ? item.published_at : null,
       prerelease: item.prerelease === true || version.includes('-'),
       assets,

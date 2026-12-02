@@ -8,7 +8,7 @@ import {
   type Crop,
 } from '@/types/adjust'
 import { whiteBalanceDelta } from '@/core/adjust'
-import { loadJson, saveJson } from '@/core/storage'
+import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
 import { useImagesStore } from '@/stores/images'
 
 const PERSIST_KEY = 'albumark.adjust.v1'
@@ -148,9 +148,23 @@ export const useAdjustStore = defineStore('adjust', () => {
     crops.value = cr
   }
 
-  watch(values, () => {
+  /**
+   * 全局调节的落盘：防抖 400ms。
+   *
+   * values 是深度响应式对象，拖任何一根滑杆都会每帧变一次。过去这里直接
+   * `saveJson`，等于在跟手最要紧的那条路径上每帧做一次同步
+   * JSON.stringify + localStorage.setItem（主线程 I/O）。合并成静默
+   * 400ms 一次，切后台 / 关窗由 flushPersist 兜底。
+   */
+  const persistSaver = createDebouncedSaver(() => {
     saveJson(PERSIST_KEY, values)
-  })
+  }, 400)
+  watch(values, () => persistSaver.schedule())
+
+  /** 立即写出防抖中的调节参数：切后台 / 页面隐藏 / 退出前调用 */
+  function flushPersist(): void {
+    persistSaver.flush()
+  }
 
   /* ---------- 裁剪：随照片独立，会话内有效（与「单独调节」同一生命周期） ---------- */
 
@@ -224,5 +238,6 @@ export const useAdjustStore = defineStore('adjust', () => {
     clearCrop,
     commitCropDraft,
     exitCrop,
+    flushPersist,
   }
 })

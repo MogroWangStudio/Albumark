@@ -264,11 +264,18 @@ function buildToneLut(a: Adjustments): Float32Array {
 
 /* ---------- 局部对比度：可分离盒模糊（清晰度 / 锐化共用） ---------- */
 
-/** 单通道盒模糊：横向 + 纵向两次滑动窗口，返回每通道模糊副本。 */
-function boxBlurRGB(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+/**
+ * 单通道盒模糊：横向 + 纵向两次滑动窗口，返回每通道模糊副本。
+ *
+ * 缓冲用 8 位而非 Float32：中间结果本来就是 0–255 的模糊值，量化误差
+ * 不到 1 级（unsharp 差值再乘 0.9 之后更小），但内存只有四分之一——
+ * 24MP 图一份缓冲从 288MB 降到 72MB，清晰度路径的峰值从 ~0.9GB 降到
+ * ~0.22GB。导出多路并行时这是能否跑完与 OOM 的分界。
+ */
+function boxBlurRGB(src: Uint8ClampedArray, w: number, h: number, radius: number): Uint8ClampedArray {
   const r = Math.max(1, Math.round(radius))
-  const tmp = new Float32Array(src.length)
-  const out = new Float32Array(src.length)
+  const tmp = new Uint8ClampedArray(src.length)
+  const out = new Uint8ClampedArray(src.length)
   const norm = 1 / (2 * r + 1)
   for (let y = 0; y < h; y++) {
     const row = y * w * 3
@@ -298,9 +305,9 @@ function boxBlurRGB(src: Float32Array, w: number, h: number, radius: number): Fl
   return out
 }
 
-/** 像素数据转浮点 RGB（模糊输入）。 */
-function toRGBFloat(data: Uint8ClampedArray): Float32Array {
-  const out = new Float32Array((data.length / 4) * 3)
+/** 像素数据转紧凑 RGB（模糊输入）；8 位足够，省下的内存见 boxBlurRGB。 */
+function toRGB(data: Uint8ClampedArray): Uint8ClampedArray {
+  const out = new Uint8ClampedArray((data.length / 4) * 3)
   for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
     out[j] = data[i]
     out[j + 1] = data[i + 1]
@@ -513,7 +520,7 @@ export function applyAdjustments(
 
   // 清晰度：大半径局部对比度；锐化：小半径细节强化。均用 unsharp 结构，只在非零时付出模糊代价
   if (clarity !== 0 || sharpen !== 0) {
-    const rgb = toRGBFloat(data)
+    const rgb = toRGB(data)
     if (clarity !== 0) {
       const blur = boxBlurRGB(rgb, w, h, Math.max(3, Math.round(Math.min(w, h) * 0.02)))
       const k = clarity * 0.9
@@ -524,7 +531,7 @@ export function applyAdjustments(
       }
     }
     if (sharpen !== 0) {
-      const base = toRGBFloat(data)
+      const base = toRGB(data)
       const blur = boxBlurRGB(base, w, h, 1)
       const k = sharpen * 1.4
       for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
@@ -587,7 +594,7 @@ function denoiseImage(
 /** 平滑：两遍盒模糊近似高斯（半径 1–3 随强度），lerp 回原图 */
 function smoothDenoise(data: Uint8ClampedArray, w: number, h: number, k: number): void {
   const r = k >= 0.66 ? 3 : k >= 0.33 ? 2 : 1
-  const blur = boxBlurRGB(boxBlurRGB(toRGBFloat(data), w, h, r), w, h, r)
+  const blur = boxBlurRGB(boxBlurRGB(toRGB(data), w, h, r), w, h, r)
   for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
     data[i] = clamp255(data[i] + (blur[j] - data[i]) * k)
     data[i + 1] = clamp255(data[i + 1] + (blur[j + 1] - data[i + 1]) * k)
@@ -606,13 +613,13 @@ function bilateralDenoise(data: Uint8ClampedArray, w: number, h: number, k: numb
   for (let v = 0; v < 256; v++) rangeLut[v] = Math.exp(-(v * v) / (2 * sigmaR * sigmaR))
   const spatial = [0.172, 0.458, 0.823, 1, 0.823, 0.458, 0.172] // exp(-d²/2), σ=1.6，归一化在权重和里完成
   const n = w * h
-  const src = toRGBFloat(data)
-  const luma = new Float32Array(n)
+  const src = toRGB(data)
+  const luma = new Uint8ClampedArray(n)
   for (let i = 0, j = 0; i < n; i++, j += 3) {
     luma[i] = 0.2126 * src[j] + 0.7152 * src[j + 1] + 0.0722 * src[j + 2]
   }
-  const mid = new Float32Array(src.length)
-  const out = new Float32Array(src.length)
+  const mid = new Uint8ClampedArray(src.length)
+  const out = new Uint8ClampedArray(src.length)
   // 水平 → 垂直两遍；值域参考统一用原图亮度（联合双边）
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {

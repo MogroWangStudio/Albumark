@@ -51,6 +51,23 @@ export function buildFilename(
 }
 
 /**
+ * 并行路数的内存上限。
+ *
+ * 单张图的峰值 ≈ 画布 RGBA + getImageData 副本 + 调色用的 8 位 RGB 缓冲
+ * （清晰度 / 锐化顺序执行，任一时刻两份）≈ 17 B/px：24MP 一张约 400MB。
+ * 4 路并行在 24MP 上就是 1.6GB，低内存机器与安卓 WebView 会直接 OOM。
+ * 按「最大一张」的像素数反推安全路数——宁可慢一点，也不要导出到一半崩掉。
+ */
+function safeClients(items: ImageItem[], wanted: number): number {
+  const cap = Math.max(1, Math.min(4, wanted))
+  let px = 0
+  for (const it of items) px = Math.max(px, Math.max(0, it.width) * Math.max(0, it.height))
+  // 尺寸尚未解析（0）时按 12MP 估；预算取 1GB，给系统与浏览器留出余量
+  const perJobMB = ((px > 0 ? px : 12_000_000) * 17) / 1e6
+  return Math.max(1, Math.min(cap, Math.floor(1000 / perJobMB)))
+}
+
+/**
  * 并行渲染全部照片，返回 文件名 → JPEG 字节 的映射。
  * 文件名已按导出批次去重。
  */
@@ -61,10 +78,7 @@ export async function runExport(
   onProgress: (done: number, total: number, current: string) => void,
   onItemError?: (name: string, err: unknown) => void,
 ): Promise<Map<string, ArrayBuffer>> {
-  const clients = Array.from(
-    { length: Math.max(1, Math.min(4, concurrency)) },
-    () => new RenderClient(),
-  )
+  const clients = Array.from({ length: safeClients(items, concurrency) }, () => new RenderClient())
   const used = new Set<string>()
   const out = new Map<string, ArrayBuffer>()
   let next = 0

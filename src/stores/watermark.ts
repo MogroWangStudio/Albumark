@@ -1,8 +1,9 @@
 import { computed, ref, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { uid } from '@/core/id'
+import { blobToStorableDataUrl } from '@/core/assetData'
 import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
-import { blobToDataUrl, dataUrlToBlob, rasterizeSvg } from '@/core/svg'
+import { dataUrlToBlob, rasterizeSvg } from '@/core/svg'
 import { WATERMARK_PERSIST_PREFIX } from '@/core/watermarkKeys'
 import { t } from '@/i18n'
 import type {
@@ -18,6 +19,7 @@ import type {
 import { migrateLayer, migrateOffsetsToPx } from '@/types/watermark'
 import type { SerializedAsset } from '@/types/watermark'
 import { useWorkspaceStore } from './workspace'
+import { toast } from './toast'
 
 /** 图层与资产是纯 JSON 数据；structuredClone 会拒绝 Vue 的响应式 Proxy（模板对象来自 store），故用 JSON 深拷贝 */
 function deepClone<T>(value: T): T {
@@ -415,7 +417,8 @@ export const useWatermarkStore = defineStore('watermark', () => {
       id: uid(),
       name,
       blob: prep.blob,
-      dataUrl: await blobToDataUrl(prep.blob),
+      // 入库形态按预算降采样（见 core/assetData）：渲染仍用上面的原图
+      dataUrl: await blobToStorableDataUrl(prep.blob),
       aspect: prep.aspect,
     }
     assets.value[asset.id] = asset
@@ -728,6 +731,8 @@ export const useWatermarkStore = defineStore('watermark', () => {
   }
 
   const persistSaver = createDebouncedSaver(persist, 500)
+  /** 配额不足的提示只弹一次：防抖保存会反复触发，重复弹窗比不提示更烦 */
+  let persistWarned = false
   function schedulePersist(): void {
     persistSaver.schedule()
   }
@@ -743,9 +748,18 @@ export const useWatermarkStore = defineStore('watermark', () => {
       const data: StoredWatermark = Object.keys(bgOverrides.value).length
         ? { ...payload, bgOverrides: { ...toRaw(bgOverrides.value) } }
         : payload
-      saveJson(scopedStorageKey(scopeKey.value), data)
+      if (saveJson(scopedStorageKey(scopeKey.value), data)) {
+        persistWarned = false
+        return
+      }
+      // 写不进去（多为 localStorage 配额已满）：必须告诉用户。素材入库前
+      // 已按预算降采样，走到这里通常是历史数据或模板把整站配额占满了
+      if (!persistWarned) {
+        persistWarned = true
+        toast(t('本地存储空间不足，水印配置未能保存；本次会话内仍然有效'), 'error')
+      }
     } catch {
-      /* 素材过大等情况直接放弃持久化 */
+      /* 序列化失败（素材异常）：放弃本次持久化，不影响画面 */
     }
   }
   /** 立即写出防抖中的水印：切目录 / 切后台 / 退出前调用，避免 500ms 窗口丢改动 */

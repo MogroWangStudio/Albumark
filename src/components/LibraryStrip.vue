@@ -87,22 +87,32 @@ const adjust = useAdjustStore()
 const wm = useWatermarkStore()
 const { t } = useI18n()
 
-/* 几何签名：裁剪 / 翻转 / 旋转 / 边框 / 背景水印变化后防抖重建缩略图，让图库与输出构图一致 */
+/* 几何签名：裁剪 / 翻转 / 旋转 / 边框 / 背景水印变化后防抖重建缩略图，让图库与输出构图一致。
+ *
+ * 只拼真正影响缩略图构图的字段（裁剪矩形、边框四边与颜色、背景层的布局参数、
+ * 逐图背景覆盖）。过去直接 JSON.stringify 整个图层对象，拖动水印时每一帧
+ * 都要把「全部照片 × 全部图层」完整序列化一遍——几百张照片的项目里这是
+ * 叠加层掉帧的固定开销，而其中绝大多数字段（字号、颜色、阴影…）与缩略图无关。 */
 const geoSig = computed(() =>
-  JSON.stringify(
-    images.items.map((i) => ({
-      c: adjust.cropOf(i.id) ?? null,
-      b: wm
-        .effectiveLayers(i.id)
-        .filter((l) => l.type === 'border' && l.visible)
-        .map((l) => toRaw(l)),
-      bg: wm
-        .effectiveLayers(i.id)
-        .filter((l) => l.type === 'background' && l.visible)
-        .map((l) => toRaw(l)),
-      ov: wm.bgOverrideFor(i.id)?.assetId ?? null,
-    })),
-  ),
+  images.items
+    .map((i) => {
+      const c = adjust.cropOf(i.id)
+      const crop = c
+        ? `${c.x},${c.y},${c.w},${c.h},${c.rot ?? 0},${c.flipH ? 1 : 0}${c.flipV ? 1 : 0}`
+        : '-'
+      let border = ''
+      let bg = ''
+      for (const l of wm.effectiveLayers(i.id)) {
+        if (l.type === 'border' && l.visible) {
+          border += `${l.top},${l.right},${l.bottom},${l.left},${l.colorTop},${l.colorRight},${l.colorBottom},${l.colorLeft};`
+        } else if (l.type === 'background' && l.visible) {
+          bg += `${l.source},${l.fit},${l.expand},${l.expandX},${l.expandY},${l.ratio ?? ''},${l.photoScale},${l.offsetX},${l.offsetY},${l.blur},${l.radius},${l.shadow},${l.assetId ?? ''},${l.aspect ?? ''};`
+        }
+      }
+      const ov = wm.bgOverrideFor(i.id)?.assetId ?? ''
+      return `${i.id}|${crop}|${border}|${bg}|${ov}`
+    })
+    .join('\n'),
 )
 let thumbTimer: number | null = null
 /** 缩略图是否已被几何合成覆盖：清除裁剪 / 边框后要回到原图缩略图 */

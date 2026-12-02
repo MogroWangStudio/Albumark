@@ -2,7 +2,6 @@ import { computed, ref, watchEffect } from 'vue'
 import { defineStore } from 'pinia'
 import { isTauri, syncWindowBackground } from '@/core/platform'
 import { applySystemBars } from '@/core/systemBars'
-import { isLandscape } from '@/core/viewport'
 import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
 import type { UpdateChannel, UpdateSource } from '@/core/updater'
 import { detectLocale, isLocale, type Locale } from '@/i18n/types'
@@ -674,9 +673,8 @@ export const useSettingsStore = defineStore('settings', () => {
     // 建立对全部待落盘字段的依赖（见 persisted 的说明）
     void persisted.value
     persistSaver.schedule()
-    // 系统栏图标跟随主题；横竖屏是依赖——旋转后状态栏要重新折叠 / 恢复
-    void isLandscape.value
-    // auto 交给系统原生跟随；手动主题按解析出的明暗设图标色
+    // 系统栏图标跟随主题。横竖屏不再需要重发：状态栏的显隐与临时展开
+    // 已交给原生层（MainActivity），这里只管图标明暗
     void applySystemBars(theme.value === 'auto' ? 'DEFAULT' : resolveMode() === 'dark' ? 'DARK' : 'LIGHT')
   })
 
