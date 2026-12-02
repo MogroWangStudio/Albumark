@@ -28,6 +28,7 @@ const messages: Record<string, string> = {
   "快门": "Verschlusszeit",
   "感光度": "ISO-Wert",
   "焦距": "Brennweite",
+  "等效焦距": "Äquivalente Brennweite",
   "拍摄日期": "Aufnahmedatum",
   "作者": "Autor",
   "文件名": "Dateiname",

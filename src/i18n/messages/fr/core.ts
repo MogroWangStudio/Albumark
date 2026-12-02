@@ -28,6 +28,7 @@ const messages: Record<string, string> = {
   "快门": "Vitesse d’obturation",
   "感光度": "Sensibilité ISO",
   "焦距": "Focale",
+  "等效焦距": "Focale équivalente",
   "拍摄日期": "Date de prise de vue",
   "作者": "Auteur",
   "文件名": "Nom de fichier",

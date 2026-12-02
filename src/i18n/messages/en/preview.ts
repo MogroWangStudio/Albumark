@@ -6,6 +6,8 @@ const messages: Record<string, string> = {
   "放大": "Zoom in",
   "适应窗口": "Fit to window",
   "渲染中": "Rendering",
+  "正在载入照片…": "Loading photo…",
+  "正在渲染…": "Rendering…",
   "点按画面中的中性灰或白色": "Tap a neutral gray or white area",
   "白平衡已取样：色温 {0}，色调 {1}": "White balance sampled: temperature {0}, tint {1}",
   "源文件失联": "Source file missing",

@@ -50,6 +50,8 @@ const messages: Record<string, string> = {
   // 文本图层
   "内容": "Content",
   "这张照片缺少：{0}，对应令牌会留空。": "This photo is missing {0}. Those tokens will stay blank.",
+  "这张照片的等效焦距与物理焦距相同（{0}mm），两个令牌的输出一致。": "This photo's equivalent focal length equals its actual focal length ({0}mm), so both tokens output the same value.",
+  "无法判断这台相机的画幅，等效焦距留空。": "The sensor format of this camera can't be determined, so the equivalent focal length is left blank.",
   "、": ", ",
   "字体": "Font",
   "自定义：{0}": "Custom: {0}",
@@ -238,6 +240,7 @@ const messages: Record<string, string> = {
   "快门": "Shutter",
   "感光度": "ISO",
   "焦距": "Focal length",
+  "等效焦距": "Equivalent focal length",
   "拍摄日期": "Date taken",
   "作者": "Artist",
   "文件名": "File name",

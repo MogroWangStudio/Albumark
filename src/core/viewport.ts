@@ -47,3 +47,10 @@ export const bottomPanels = computed(() =>
 
 /** 侧边照片列表栏当前是否可用：移动端只在横屏可用 */
 export const sideLibraryUsable = computed(() => !isMobileShell || isLandscape.value)
+
+/**
+ * 移动端横屏：状态栏折叠、顶栏贴顶、预览铺满左右两侧的布局形态。
+ * 横屏时刘海 / 挖孔在屏幕左缘或右缘的中段，顶栏角落与照片两侧都不必为它让位，
+ * 留出的那一条会读作空白——这个形态下相关元素不再叠加侧向安全区
+ */
+export const mobileLandscape = computed(() => isMobileShell && isLandscape.value)

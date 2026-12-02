@@ -33,6 +33,8 @@ import {
   type BgFrameLayout,
 } from '@/core/bg'
 import { renderClient } from '@/core/renderer'
+import { isCapacitor } from '@/core/platform'
+import { mobileLandscape } from '@/core/viewport'
 import { resolveTokens } from '@/core/tokens'
 import { clampPanAxis, rubberband } from '@/core/viewmotion'
 import { useAdjustStore } from '@/stores/adjust'
@@ -184,8 +186,43 @@ let ro: ResizeObserver | null = null
 const assetBmps: AssetMap = new Map()
 
 const active = computed(() => images.active)
-/** 当前照片的原文件还没读入（安卓大图从磁盘流式读取需要时间）：居中加载动画 */
+/** 当前照片的原文件还没读入（安卓大图从磁盘流式读取需要时间） */
 const activeLoading = computed(() => !!active.value && !active.value.blob && !active.value.missing)
+
+/**
+ * 预览上屏状态：loading = 原文件读入中；rendering = 已读入、首帧合成还没画出来；
+ * ready = 结果已上屏（之后的精修只做无感替换）；failed = 解码 / 渲染失败，
+ * 画面留空、不再转圈；idle = 没有可渲染的照片
+ */
+type PaintState = 'idle' | 'loading' | 'rendering' | 'ready' | 'failed'
+const paint = ref<PaintState>('idle')
+
+/** 居中加载动画对应的状态：原文件读入中或首帧合成中 */
+const showLoader = computed(() => paint.value === 'loading' || paint.value === 'rendering')
+
+/**
+ * 加载动画的宽限期（ms）：合成够快（桌面切小图）时不出动画，画布直接替换，
+ * 不然每切一张都要闪一下；超过这个时间还没好才淡入动画、隐藏画布，
+ * 结果就绪后画布再淡入
+ */
+const LOADER_GRACE = 140
+const loaderVisible = ref(false)
+let loaderTimer = 0
+watch(
+  showLoader,
+  (on) => {
+    window.clearTimeout(loaderTimer)
+    if (on) {
+      loaderTimer = window.setTimeout(() => (loaderVisible.value = true), LOADER_GRACE)
+    } else {
+      loaderVisible.value = false
+    }
+  },
+  { immediate: true },
+)
+const loaderText = computed(() =>
+  paint.value === 'loading' ? t('正在载入照片…') : t('正在渲染…'),
+)
 /** 当前照片源文件失联：底图渲染不出内容，占位视图说明原因并给重定位入口 */
 const activeMissing = computed(() => active.value?.missing === true)
 const hasSelection = computed(() => !!wm.selectedId)
@@ -319,7 +356,9 @@ const canZoomIn = computed(() => zoom.value < MAX_ZOOM - 0.001)
  * 左下角浮层（缩放药丸 / 渲染与取样提示）的水平位置：让开左侧展开的悬浮面板，
  * 否则会被面板盖住点不到；过渡与可用区域的让位动画同拍（220ms）。
  */
-const cornerStyle = computed(() => ({ left: `calc(${props.insetLeft}px + 10px + var(--safe-left))` }))
+const cornerStyle = computed(() => ({
+  left: `calc(${props.insetLeft}px + 10px${mobileLandscape.value ? '' : ' + var(--safe-left)'})`,
+}))
 
 /** 提供给右键菜单等外部调用 */
 function setZoom(z: number): void {
@@ -496,17 +535,51 @@ function scheduleDraft(): void {
   })
 }
 
+let finalInFlight = false
+let finalQueued = false
+
+/**
+ * 精修渲染：同一时刻只保留一趟在途。两条触发路径叠在一起（切图未完成又
+ * 缩放、旋转未完成又改参数）会把同一张大图并发解码两次，是安卓卡顿的
+ * 来源之一；在途期间的新请求等它结束后补一趟
+ */
+function runFinal(delay: number): void {
+  if (finalTimer) window.clearTimeout(finalTimer)
+  finalTimer = window.setTimeout(() => {
+    finalTimer = null
+    if (finalInFlight) {
+      finalQueued = true
+      return
+    }
+    finalInFlight = true
+    rendering.value = true
+    void renderBase(false)
+      .catch(() => undefined)
+      .finally(() => {
+        finalInFlight = false
+        if (finalQueued) {
+          finalQueued = false
+          runFinal(0)
+          return
+        }
+        rendering.value = false
+      })
+  }, delay)
+}
+
 function scheduleBase(): void {
   if (!active.value) return
   rendering.value = true
+  // 安卓换图只走一趟精修：「低清 + 精修」要把同一张大图解码两次，第二趟
+  // 恰好压在加载动画淡入的工夫上。屏上还没有这张照片的结果时直接解码到目标
+  // 尺寸；已有结果在屏上（拖滑杆 / 进出裁剪）仍走低清即时刷新
+  if (isCapacitor && resultId !== active.value.id) {
+    runFinal(0)
+    return
+  }
   scheduleDraft()
   // 停顿 300ms 后再请求一次全分辨率精修
-  if (finalTimer) window.clearTimeout(finalTimer)
-  finalTimer = window.setTimeout(() => {
-    void renderBase(false).finally(() => {
-      rendering.value = false
-    })
-  }, 300)
+  runFinal(300)
 }
 
 function scheduleOverlay(): void {
@@ -617,8 +690,11 @@ async function renderBase(draft: boolean): Promise<void> {
   const bmp = await ensureBitmap(maxLong)
   if (!bmp) {
     // 照片文件未装载（后台渐进补齐中）或解码失败：清掉旧画面，
-    // 新照片渲染出来之前不允许按旧画面取裁剪框 / 拖图层
+    // 新照片渲染出来之前不允许按旧画面取裁剪框 / 拖图层。
+    // 已被更新的请求取代时不能动画面——屏上可能是新照片刚画好的结果
+    if (seq !== baseSeq) return
     clearResult()
+    paint.value = a.blob ? 'failed' : 'loading'
     return
   }
   srcBitmap = null // 即将转移给 Worker
@@ -647,9 +723,10 @@ async function renderBase(draft: boolean): Promise<void> {
       maxLong,
       crop,
     )
-    if (seq !== baseSeq) {
-      // 已被更新的请求取代：本次输出作废，归还的源位图与输出位图都要释放，
-      // 否则既泄漏内存，丢失的 srcBack 还会迫使下一次渲染重新解码
+    if (seq !== baseSeq || a.id !== active.value?.id) {
+      // 已被更新的请求取代（或用户已切走）：本次输出作废，归还的源位图与
+      // 输出位图都要释放，否则既泄漏内存，丢失的 srcBack 还会迫使下一次
+      // 渲染重新解码
       res.bitmap.close()
       res.srcBack.close()
       return
@@ -664,6 +741,8 @@ async function renderBase(draft: boolean): Promise<void> {
     // 新几何（换照片 / 进出裁剪）可能让当前平移越界：按新画面夹紧一次
     hardClampPan()
     drawBase()
+    // 首帧合成上屏：画布从加载动画下淡入（见 paint / loaderVisible）
+    paint.value = 'ready'
     // 走 scheduleOverlay 而不是直接 drawOverlay：首次渲染时素材位图尚未加载，
     // 需要它内部的 syncAssets 补齐后再画一帧，否则要点一下画布才出水印
     scheduleOverlay()
@@ -671,6 +750,7 @@ async function renderBase(draft: boolean): Promise<void> {
     console.error("底图渲染失败", err)
     srcBitmap = null
     srcId = null
+    if (seq === baseSeq) paint.value = 'failed'
   }
 }
 
@@ -854,12 +934,17 @@ function drawBase(): void {
     )
   } else {
     bgLayout = null
-    // 投影让照片贴在底色上仍有层次（明暗随主题 mode）
     ctx.save()
-    ctx.shadowColor = light ? 'rgba(0, 0, 0, 0.2)' : 'rgba(0, 0, 0, 0.55)'
-    ctx.shadowBlur = 22 / scale
-    ctx.shadowOffsetY = 5 / scale
-    ctx.drawImage(bmp, 0, 0)
+    if (isCapacitor) {
+      // 安卓不带投影：阴影要逐帧模糊整张位图，平移 / 缩放时是掉帧的直接来源
+      ctx.drawImage(bmp, 0, 0)
+    } else {
+      // 投影让照片贴在底色上仍有层次（明暗随主题 mode）
+      ctx.shadowColor = light ? 'rgba(0, 0, 0, 0.2)' : 'rgba(0, 0, 0, 0.55)'
+      ctx.shadowBlur = 22 / scale
+      ctx.shadowOffsetY = 5 / scale
+      ctx.drawImage(bmp, 0, 0)
+    }
     ctx.restore()
   }
   // 1px 细描边：极浅照片在纯白底上也能看清边界
@@ -902,30 +987,17 @@ function drawOverlay(): void {
     : { x: 0, y: 0, w: resultMap.w, h: resultMap.h }
   const draft = adjust.cropMode ? adjust.cropDraft : null
   if (draft) {
-    // 水印画进裁剪框坐标系：预览位置与应用裁剪后完全一致
-    const sx = draft.x * resultMap.w
-    const sy = draft.y * resultMap.h
-    const sw = Math.max(1, draft.w * resultMap.w)
-    const sh = Math.max(1, draft.h * resultMap.h)
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(sx, sy, sw, sh)
-    ctx.clip()
-    ctx.translate(sx, sy)
-    drawLayers(ctx, sw, sh, layers, assetBmps)
-    ctx.restore()
-  } else {
-    ctx.save()
-    ctx.translate(wmRect.x, wmRect.y)
-    drawLayers(ctx, wmRect.w, wmRect.h, layers, assetBmps)
-    ctx.restore()
-  }
-
-  if (draft) {
+    // 裁剪编辑时不渲染任何水印：边框 / 背景已在底图侧排除，文字 / 图片层
+    // 也整体跳过，画面上只剩照片与裁剪框，取景不被水印干扰
     drawCropChrome(ctx, draft, scale, dpr)
     selRect.value = null
     return
   }
+
+  ctx.save()
+  ctx.translate(wmRect.x, wmRect.y)
+  drawLayers(ctx, wmRect.w, wmRect.h, layers, assetBmps)
+  ctx.restore()
 
   // 吸附参考线（画在水印坐标系里，随照片区域偏移）
   const snap = snapLines.value
@@ -2301,10 +2373,7 @@ function scheduleHiRes(): void {
     const needMore = desired > current + (adaptive ? 80 : 100)
     const needLess = adaptive && desired < current * 0.75
     if (!needMore && !needLess) return
-    rendering.value = true
-    void renderBase(false).finally(() => {
-      rendering.value = false
-    })
+    runFinal(0)
   }, 280)
 }
 
@@ -2392,10 +2461,20 @@ watch(
     adjust.setPickingWb(false)
     if (!lastActiveId && id) resetView()
     lastActiveId = id ?? null
+    // 换照片：上一张的画面不再属于当前照片，重新进入加载 / 渲染态
+    const a = active.value
+    paint.value = !a || a.missing ? 'idle' : a.blob ? 'rendering' : 'loading'
     void ws.ensureImageLoaded(id)
   },
   { immediate: true },
 )
+
+// 原文件读入完成：加载态推进到渲染态；读不到（失联 / 已清空）则收起动画
+watch(activeLoading, (loading) => {
+  if (loading) return
+  const a = active.value
+  paint.value = !a || a.missing ? 'idle' : 'rendering'
+})
 
 // 离开调节页也结束取样，避免十字光标残留在裁剪 / 导出页
 watch(
@@ -2471,13 +2550,7 @@ watch(
   () => {
     if (!adjust.cropMode) return
     drawRotatedDraft()
-    rendering.value = true
-    if (finalTimer) window.clearTimeout(finalTimer)
-    finalTimer = window.setTimeout(() => {
-      void renderBase(false).finally(() => {
-        rendering.value = false
-      })
-    }, 140)
+    runFinal(140)
   },
 )
 
@@ -2522,6 +2595,7 @@ onBeforeUnmount(() => {
   ro?.disconnect()
   if (finalTimer) window.clearTimeout(finalTimer)
   if (settleTimer) window.clearTimeout(settleTimer)
+  window.clearTimeout(loaderTimer)
   if (availAnim) cancelAnimationFrame(availAnim)
   stopViewAnim()
   releaseCropPreview()
@@ -2542,26 +2616,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="canvas-wrap">
-    <div ref="frame" class="frame">
-      <canvas
-        ref="cvBase"
-        class="canvas"
-        :class="{ picking: adjust.pickingWb, 'anchor-pick': wm.pickingAnchor, pan: spaceHeld }"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
-        @wheel="onWheel"
-        @mousedown="onMouseDown"
-        @auxclick.prevent
-        @contextmenu="emit('ctx', $event)"
-      />
-      <canvas ref="cvOverlay" class="canvas overlay" aria-hidden="true" />
-      <!-- 原文件尚未读入：先给一个明确的加载态，不留下空白画布让人以为坏了 -->
+    <div ref="frame" class="frame" :class="{ 'edge-to-edge': mobileLandscape }">
+      <!-- 两层画布同进同出：加载动画出现时立即隐藏（旧照片不拖尾），首帧合成完成后淡入 -->
+      <div class="canvas-stack" :class="{ hidden: loaderVisible }">
+        <canvas
+          ref="cvBase"
+          class="canvas"
+          :class="{ picking: adjust.pickingWb, 'anchor-pick': wm.pickingAnchor, pan: spaceHeld }"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+          @wheel="onWheel"
+          @mousedown="onMouseDown"
+          @auxclick.prevent
+          @contextmenu="emit('ctx', $event)"
+        />
+        <canvas ref="cvOverlay" class="canvas overlay" aria-hidden="true" />
+      </div>
+      <!-- 原文件读入中 / 首帧合成中：过了宽限期还没好才出现的居中加载态 -->
       <Transition name="fade">
-        <div v-if="activeLoading" class="load-view" role="status">
+        <div v-if="loaderVisible" class="load-view" role="status">
           <span class="load-ring" aria-hidden="true" />
-          <p>{{ t('正在载入照片…') }}</p>
+          <p>{{ loaderText }}</p>
         </div>
       </Transition>
       <!-- 源文件失联：底图无内容可渲染，占位说明原因并给重定位入口 -->
@@ -2610,7 +2687,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <Transition name="fade">
-      <div v-if="rendering && !adjust.pickingWb" class="render-hint" :style="cornerStyle" aria-hidden="true">
+      <div
+        v-if="rendering && !adjust.pickingWb && paint === 'ready'"
+        class="render-hint"
+        :style="cornerStyle"
+        aria-hidden="true"
+      >
         <span class="render-spin" />{{ t('渲染中') }}
       </div>
     </Transition>
@@ -2675,6 +2757,21 @@ onBeforeUnmount(() => {
 .frame {
   position: absolute;
   inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+/* 移动端横屏：预览铺满左右两侧，不再为刘海让出一条空白（与悬浮面板同一做法） */
+.frame.edge-to-edge {
+  inset: var(--safe-top) 0 var(--safe-bottom);
+}
+/* 两层画布的公共容器：加载动画出现时立即隐藏（旧照片不拖尾），
+   首帧合成完成后淡入。隐藏不走过渡，出现才走 */
+.canvas-stack {
+  position: absolute;
+  inset: 0;
+  transition: opacity 260ms var(--ease-soft);
+}
+.canvas-stack.hidden {
+  opacity: 0;
+  transition: none;
 }
 /* 左键在画布上用于框选，光标用十字提示「可以拉框」；
    按住空格（或中键）时回到抓手，表示此刻拖动是平移视图 */
@@ -2815,6 +2912,15 @@ onBeforeUnmount(() => {
   pointer-events: none;
   color: var(--text-3);
   font-size: calc(12px * var(--ui-zoom, 1));
+}
+/* 加载视图 / 渲染与取样提示的出现与消失：短淡入淡出，与画布的淡入交叉进行 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 180ms var(--ease);
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
 }
 .load-ring {
   width: 22px;

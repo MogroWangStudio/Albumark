@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Crop,
   Droplets,
   SlidersHorizontal,
@@ -688,7 +690,9 @@ onBeforeUnmount(() => {
                     ]"
                   />
                   <button class="collapse" :title="t('收起面板')" @click="panelOpen = false">
-                    <ChevronRight v-if="panelSide === 'right'" :size="14" />
+                    <!-- 底部形态的面板向下沉入底栏后面，箭头跟随实际去向 -->
+                    <ChevronDown v-if="bottomPanels" :size="14" />
+                    <ChevronRight v-else-if="panelSide === 'right'" :size="14" />
                     <ChevronLeft v-else :size="14" />
                   </button>
                 </div>
@@ -705,11 +709,13 @@ onBeforeUnmount(() => {
           <button
             v-show="inProject && !panelOpen"
             class="panel-tab"
-            :class="`side-${panelSide}`"
+            :class="[`side-${panelSide}`, { fab: bottomPanels }]"
             :title="t('展开面板')"
+            :aria-label="t('展开面板')"
             @click="panelOpen = true"
           >
-            <ChevronLeft v-if="panelSide === 'right'" :size="15" />
+            <ChevronUp v-if="bottomPanels" :size="18" />
+            <ChevronLeft v-else-if="panelSide === 'right'" :size="15" />
             <ChevronRight v-else :size="15" />
           </button>
 
@@ -1017,6 +1023,13 @@ onBeforeUnmount(() => {
 /* 底部形态：由 core/viewport.ts 的 bottomPanels 驱动根节点类——
    桌面窄窗口与移动端竖屏共用这一套；旋转后 JS / CSS 不会各判一套。
    移动端横屏保持侧边悬浮面板，把有限的纵向空间留给预览。 */
+
+/* 层级固定为「照片 < 操作面板 < 照片列表底栏」：.workspace 自成一层，
+   面板再高的 z-index 也只在这一层里排。折叠动画因此是「沉到底栏后面」，
+   而不是从底栏上面盖过去 */
+.app.panels-bottom .workspace {
+  z-index: 0;
+}
 .app.panels-bottom .inspector-wrap {
   top: auto;
   left: 8px;
@@ -1030,25 +1043,45 @@ onBeforeUnmount(() => {
 .app.panels-bottom .inspector-wrap.side-left .inspector.closed {
   transform: translateY(calc(100% + 12px));
 }
-.app.panels-bottom .panel-tab {
+
+/* 面板收起后的展开把手：圆形浮钮，停在底栏上方的右下角（面板从底部弹起，
+   箭头朝上）。等面板滑走后再进场，两段动画不叠在一起 */
+.panel-tab.fab {
   top: auto;
-  bottom: calc(14px + var(--safe-bottom));
+  bottom: calc(12px + var(--safe-bottom));
+  right: calc(12px + var(--safe-right));
+  left: auto;
   transform: none;
-  width: 56px;
-  height: 22px;
-  border-radius: 10px 10px 0 0;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
-  border-bottom: none;
+  color: var(--text-2);
+  box-shadow: var(--shadow-2);
+  /* deslop-ignore-next-line 19 */
+  border-radius: 50%;
+  animation:
+    tab-in var(--dur) var(--ease-soft) 160ms backwards,
+    tab-pop 320ms var(--ease-soft) 160ms backwards;
 }
-.app.panels-bottom .panel-tab.side-right {
-  right: 0;
-}
-.app.panels-bottom .panel-tab.side-left {
-  left: 0;
-}
-.app.panels-bottom .panel-tab:hover {
-  width: 56px;
+.panel-tab.fab:hover {
+  color: var(--text);
   transform: none;
+}
+/* 按下即回弹，松手还原 */
+.panel-tab.fab:active {
+  transform: scale(0.94);
+  transition: transform 100ms var(--ease);
+}
+@keyframes tab-pop {
+  from {
+    transform: scale(0.72);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.panels-bottom .panel-tab.fab {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* 横屏手机：上下留白收紧，把高度让给面板内容与照片 */

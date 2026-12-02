@@ -1,5 +1,6 @@
 import exifr from 'exifr'
 import type { ExifSummary } from '@/types/image'
+import { equivalentFocalLength } from './cropFactor'
 
 const PICK = [
   'Make',
@@ -11,6 +12,15 @@ const PICK = [
   'FocalLength',
   'DateTimeOriginal',
   'Artist',
+  // 等效焦距换算用（见 core/cropFactor.ts）
+  'FocalLengthIn35mmFormat',
+  'FocalPlaneXResolution',
+  'FocalPlaneYResolution',
+  'FocalPlaneResolutionUnit',
+  'ExifImageWidth',
+  'ExifImageHeight',
+  'ImageWidth',
+  'ImageHeight',
 ]
 
 export async function readExif(blob: Blob): Promise<ExifSummary | undefined> {
@@ -33,6 +43,8 @@ export async function readExif(blob: Blob): Promise<ExifSummary | undefined> {
       s.dateTime = formatExifDate(raw.DateTimeOriginal)
     }
     if (raw.Artist) s.artist = String(raw.Artist).trim()
+    const eq = equivalentFocalLength(raw, s.focalLength)
+    if (eq) s.focalLength35 = eq
     return Object.keys(s).length ? s : undefined
   } catch {
     return undefined

@@ -6,6 +6,8 @@ export interface ExifSummary {
   exposureTime?: number
   iso?: number
   focalLength?: number
+  /** 35mm 等效焦距（mm）：相机直写、机身画幅表或焦平面尺寸换算（见 core/cropFactor.ts） */
+  focalLength35?: number
   dateTime?: string
   artist?: string
 }

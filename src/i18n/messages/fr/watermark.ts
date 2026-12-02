@@ -50,6 +50,8 @@ const messages: Record<string, string> = {
   // 文本图层
   "内容": "Contenu",
   "这张照片缺少：{0}，对应令牌会留空。": "Cette photo ne contient pas : {0}. Les jetons correspondants resteront vides.",
+  "这张照片的等效焦距与物理焦距相同（{0}mm），两个令牌的输出一致。": "La focale équivalente de cette photo est identique à sa focale réelle ({0} mm) : les deux jetons affichent la même valeur.",
+  "无法判断这台相机的画幅，等效焦距留空。": "Impossible de déterminer le format du capteur de cet appareil ; la focale équivalente reste vide.",
   "、": ", ",
   "字体": "Police",
   "自定义：{0}": "Personnalisée : {0}",
@@ -238,6 +240,7 @@ const messages: Record<string, string> = {
   "快门": "Vitesse",
   "感光度": "ISO",
   "焦距": "Focale",
+  "等效焦距": "Focale équivalente",
   "拍摄日期": "Date de prise de vue",
   "作者": "Artiste",
   "文件名": "Nom de fichier",

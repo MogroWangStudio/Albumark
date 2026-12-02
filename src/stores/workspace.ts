@@ -4,7 +4,7 @@ import { uid } from '@/core/id'
 import { fsAvailable, sandboxedFs } from '@/core/fs'
 import * as fs from '@/core/fs'
 import { probeZipBatch, probeZipManifest, unzipTo } from '@/core/archive'
-import { appDataDir, executableDir, isTauri, pickDirectory } from '@/core/platform'
+import { appDataDir, executableDir, isCapacitor, isTauri, pickDirectory } from '@/core/platform'
 import { createDebouncedSaver } from '@/core/storage'
 import {
   imageExt,
@@ -980,7 +980,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (seq !== hydrateSeq) return
       images.patchItem(refs[0].id, first)
     }
-    await Promise.all(Array.from({ length: Math.min(3, rest.length) }, worker))
+    // 安卓并发压到 2：每张都要解码整图做缩略图，并发高了会和预览渲染抢 CPU，
+    // 表现为切图 / 平移时整段卡住
+    await Promise.all(Array.from({ length: Math.min(isCapacitor ? 2 : 3, rest.length) }, worker))
   }
 
   /* 切到尚未装载的照片时按需读取原文件：后台渐进补齐还没轮到它时，

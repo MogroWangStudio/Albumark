@@ -8,6 +8,7 @@ import {
   Frame,
   GripVertical,
   Image as ImageIcon,
+  Info,
   LocateFixed,
   Pencil,
   Replace,
@@ -23,7 +24,7 @@ import AppSegment from '@/components/ui/AppSegment.vue'
 import AppSlider from '@/components/ui/AppSlider.vue'
 import AppSwitch from '@/components/ui/AppSwitch.vue'
 import FontPickerDialog from '@/components/FontPickerDialog.vue'
-import { TOKENS, missingTokens } from '@/core/tokens'
+import { TOKENS, eqFocalNote, missingTokens } from '@/core/tokens'
 import { BG_RATIO_PRESETS } from '@/core/bg'
 import { useI18n } from '@/i18n'
 import { renderTemplateThumb } from '@/core/sample'
@@ -340,11 +341,29 @@ const anchors: { key: AnchorPreset; label: string }[] = [
   { key: 'bottom-right', label: '右下' },
 ]
 
+/** 内容里用到等效焦距令牌时，按当前照片的换算结果给出说明（见 core/tokens.ts eqFocalNote） */
+const eqNote = computed(() => eqFocalNote(selectedText.value?.content ?? '', props.exif))
+const eqNoteText = computed(() => {
+  switch (eqNote.value) {
+    case 'same':
+      return t(
+        '这张照片的等效焦距与物理焦距相同（{0}mm），两个令牌的输出一致。',
+        Math.round(props.exif?.focalLength35 ?? 0),
+      )
+    case 'unknown':
+      return t('无法判断这台相机的画幅，等效焦距留空。')
+    default:
+      return ''
+  }
+})
+
 /** 内容里用到的 EXIF 令牌在当前照片上解析不出值 → 常驻警告 */
 const missing = computed(() => {
   const txt = selectedText.value
   if (!txt) return []
-  return missingTokens(txt.content, props.exif, props.baseName)
+  const list = missingTokens(txt.content, props.exif, props.baseName)
+  // 画幅判断不出时有更具体的说明，不再重复列进「缺少」
+  return eqNote.value === 'unknown' ? list.filter((m) => m.key !== 'FocalLength35') : list
 })
 
 /* 偏移是长边 1000px 基准的设计像素：同一套水印在任意照片上边距比例一致
@@ -746,6 +765,10 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
         <div v-if="missing.length" class="warn" role="alert">
           <TriangleAlert :size="13" />
           <span>{{ t('这张照片缺少：{0}，对应令牌会留空。', missing.map((m) => t(m.label)).join(t('、'))) }}</span>
+        </div>
+        <div v-if="eqNoteText" class="note" role="status">
+          <Info :size="13" />
+          <span>{{ eqNoteText }}</span>
         </div>
         <textarea
           ref="contentEl"
@@ -1661,6 +1684,24 @@ const currentFontName = computed(() => selectedText.value?.fontFamily.replace(/"
   flex: none;
   margin-top: 1px;
   color: var(--accent);
+}
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-zoom, 1));
+  line-height: 1.5;
+}
+.note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-3);
 }
 .font-row {
   display: flex;

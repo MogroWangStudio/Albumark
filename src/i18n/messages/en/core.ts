@@ -28,6 +28,7 @@ const messages: Record<string, string> = {
   "快门": "Shutter",
   "感光度": "ISO speed",
   "焦距": "Focal length",
+  "等效焦距": "Equivalent focal length",
   "拍摄日期": "Date taken",
   "作者": "Author",
   "文件名": "File name",

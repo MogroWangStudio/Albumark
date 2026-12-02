@@ -50,6 +50,8 @@ const messages: Record<string, string> = {
   // 文本图层
   "内容": "Inhalt",
   "这张照片缺少：{0}，对应令牌会留空。": "Diesem Foto fehlt: {0}. Die zugehörigen Tokens bleiben leer.",
+  "这张照片的等效焦距与物理焦距相同（{0}mm），两个令牌的输出一致。": "Die äquivalente Brennweite dieses Fotos entspricht der tatsächlichen Brennweite ({0} mm) – beide Tokens liefern denselben Wert.",
+  "无法判断这台相机的画幅，等效焦距留空。": "Das Sensorformat dieser Kamera lässt sich nicht bestimmen – die äquivalente Brennweite bleibt leer.",
   "、": ", ",
   "字体": "Schriftart",
   "自定义：{0}": "Benutzerdefiniert: {0}",
@@ -238,6 +240,7 @@ const messages: Record<string, string> = {
   "快门": "Verschlusszeit",
   "感光度": "ISO",
   "焦距": "Brennweite",
+  "等效焦距": "Äquivalente Brennweite",
   "拍摄日期": "Aufnahmedatum",
   "作者": "Fotograf",
   "文件名": "Dateiname",

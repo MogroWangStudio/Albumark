@@ -1,7 +1,8 @@
 import { computed, ref, watchEffect } from 'vue'
 import { defineStore } from 'pinia'
-import { registerPlugin } from '@capacitor/core'
-import { isCapacitor, isTauri, syncWindowBackground } from '@/core/platform'
+import { isTauri, syncWindowBackground } from '@/core/platform'
+import { applySystemBars } from '@/core/systemBars'
+import { isLandscape } from '@/core/viewport'
 import { createDebouncedSaver, loadJson, saveJson } from '@/core/storage'
 import type { UpdateChannel, UpdateSource } from '@/core/updater'
 import { detectLocale, isLocale, type Locale } from '@/i18n/types'
@@ -526,12 +527,6 @@ function load(): AppSettings {
   return data
 }
 
-/** Capacitor 8 内置 SystemBars 插件（仅安卓），用于让状态栏图标随主题切换。 */
-interface SystemBarsPlugin {
-  setStyle(opts: { style: string; bar?: string }): Promise<void>
-}
-const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
-
 export const useSettingsStore = defineStore('settings', () => {
   const initial = load()
   // 界面语言放在 i18n 的共享 ref：core 层（原生对话框标题等）也能读，
@@ -663,17 +658,6 @@ export const useSettingsStore = defineStore('settings', () => {
     document.documentElement.style.setProperty('--ui-zoom', String(uiZoom.value))
   }
 
-  async function syncSystemBars(): Promise<void> {
-    if (!isCapacitor) return
-    // auto 交给系统原生跟随；手动主题按解析出的明暗设图标色
-    const style = theme.value === 'auto' ? 'DEFAULT' : resolveMode() === 'dark' ? 'DARK' : 'LIGHT'
-    try {
-      await SystemBars.setStyle({ style })
-    } catch {
-      /* 非安卓环境无此插件实现 */
-    }
-  }
-
   /* persist 走防抖：拖滑杆（时长 / 质量值 / 字号）等连续变更曾每帧同步
      JSON.stringify + 写 localStorage（主线程阻塞 I/O），合并为静默 300ms
      一次；beforeunload flush 保证退出前落盘 */
@@ -690,7 +674,10 @@ export const useSettingsStore = defineStore('settings', () => {
     // 建立对全部待落盘字段的依赖（见 persisted 的说明）
     void persisted.value
     persistSaver.schedule()
-    void syncSystemBars()
+    // 系统栏图标跟随主题；横竖屏是依赖——旋转后状态栏要重新折叠 / 恢复
+    void isLandscape.value
+    // auto 交给系统原生跟随；手动主题按解析出的明暗设图标色
+    void applySystemBars(theme.value === 'auto' ? 'DEFAULT' : resolveMode() === 'dark' ? 'DARK' : 'LIGHT')
   })
 
   systemDark.addEventListener('change', () => {

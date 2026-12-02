@@ -534,8 +534,11 @@ watch(
 </template>
 
 <style scoped>
-/* 底部形态：预览下方的一条，半透明材质、内容从其下方滚过 */
+/* 底部形态：预览下方的一条，半透明材质、内容从其下方滚过。
+   定位并压在 .workspace 之上：竖屏操作面板折叠时从这条底栏后面沉下去（层级见 App.vue） */
 .strip.bottom {
+  position: relative;
+  z-index: 1;
   flex: none;
   border-top: 1px solid var(--line);
   padding: 8px calc(12px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(12px + var(--safe-left));

@@ -11,6 +11,7 @@ import {
 import LogoText from '@/components/brand/LogoText.vue'
 import AppWindowControls from '@/components/ui/AppWindowControls.vue'
 import { useI18n } from '@/i18n'
+import { mobileLandscape } from '@/core/viewport'
 import { useHistoryStore } from '@/stores/history'
 import { toast } from '@/stores/toast'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -107,7 +108,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="titlebar material" data-tauri-drag-region>
+  <header
+    class="titlebar material"
+    :class="{ 'mobile-landscape': mobileLandscape }"
+    data-tauri-drag-region
+  >
     <div class="left" data-tauri-drag-region>
       <button
         class="logo-btn"
@@ -199,6 +204,11 @@ onUnmounted(() => {
   user-select: none;
   /* 无边框窗口的拖拽区：整条标题栏都可拖（按钮落点由子元素自己接管） */
   -webkit-app-region: drag;
+}
+/* 移动端横屏：logo 只留与悬浮面板同宽的边距，不再叠加刘海的侧向安全区——
+   横屏时挖孔在屏幕左缘中段，够不到顶栏角落，让出的那一条只是空白 */
+.titlebar.mobile-landscape {
+  padding-left: 12px;
 }
 .left {
   display: flex;

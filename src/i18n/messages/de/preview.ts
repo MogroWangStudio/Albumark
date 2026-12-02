@@ -6,6 +6,8 @@ const messages: Record<string, string> = {
   "放大": "Vergrößern",
   "适应窗口": "An Fenster anpassen",
   "渲染中": "Wird gerendert",
+  "正在载入照片…": "Foto wird geladen…",
+  "正在渲染…": "Wird gerendert…",
   "点按画面中的中性灰或白色": "Tippen Sie auf eine neutrale graue oder weiße Fläche",
   "白平衡已取样：色温 {0}，色调 {1}": "Weißabgleich gemessen: Temperatur {0}, Tonung {1}",
   "源文件失联": "Quelldatei fehlt",

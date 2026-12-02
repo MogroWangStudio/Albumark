@@ -6,6 +6,8 @@ const messages: Record<string, string> = {
   "放大": "Acercar",
   "适应窗口": "Ajustar a la ventana",
   "渲染中": "Procesando",
+  "正在载入照片…": "Cargando la foto…",
+  "正在渲染…": "Procesando…",
   "点按画面中的中性灰或白色": "Toca una zona gris neutra o blanca",
   "白平衡已取样：色温 {0}，色调 {1}": "Balance de blancos muestreado: temperatura {0}, matiz {1}",
   "源文件失联": "Archivo original perdido",

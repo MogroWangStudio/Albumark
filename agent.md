@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta18**（2026-12-01）。
+**2.0.0-beta19**（2026-12-02）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -18,7 +18,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`wmUnits`（水印数值的长边 1000px 基准与换算）、`viewport`（移动端横竖屏 / 桌面窄窗的唯一判定，驱动 `.panels-bottom`）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
+| `src/core/` | 平台无关纯逻辑：`fs`（文件系统抽象，桌面 plugin-fs / 安卓 Capacitor / 浏览器无能力三态；含 `dirSize` 递归体积统计）、`platform`（平台判定 / 窗口背景与 reveal）、`archive`（ZIP 流式打包与解包，fflate）、`imageFormat`（按魔数识别 JPG/PNG）、`bg`（背景水印四处同源）、`layout`（水印锚点 / 包围盒 / 命中测试 / 选中框手柄的唯一几何入口）、`wmUnits`（水印数值的长边 1000px 基准与换算）、`viewport`（移动端横竖屏 / 桌面窄窗的唯一判定，驱动 `.panels-bottom`；`mobileLandscape` = 移动端横屏形态）、`cropFactor`（35mm 等效焦距换算：相机直写值 → 机身画幅表 → 焦平面尺寸）、`systemBars`（安卓系统栏：图标随主题、状态栏横屏折叠，Capacitor 8 内置 SystemBars 插件）、`bgFx/`（工作区背景三种 canvas 动效：`ripple` / `photos` / `mark`，含 `dirty` 局部重绘与 `color` 配色缓存）、`dockdrag`（悬浮面板的拖动 + 动量投影 + 弹簧吸附手势，操作面板与侧边照片栏共用）、`aspect`（画幅比短标签 3:2 / 4:3，照片列表栏标注用）、`thumbImage`（把用户选的图片压成长边 480px 的 JPEG 封面）、`storageReport`（数据目录占用扫描）、`watermarkStorage`（水印占用统计：各项目水印配置 + 模板库 + 内嵌素材）、`watermarkKeys`（水印 / 模板库的 localStorage 键，持久化与统计共用）、`watermarkFile`（水印模板 zip 打包 / 解析）、`brandMark`（品牌图形的 canvas 路径与周长，动效背景用）、`updater`（更新检查/下载/暂停续传）、`storage` / `format` / `viewmotion` / `longpress` / `rubberband`（框选手势的唯一实现）等工具 |
 | `src/i18n/` | 界面国际化：`types`（Locale / 语言注册表 / `isLocale` 白名单 / 系统语言探测）、`index`（`useI18n` / `t`，键=中文原文，8 语字典）、`messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts`（按域拆分的词条） |
 | `src/stores/` | Pinia 状态：`workspace`（目录/项目/两级页导航/多选批量/照片墙抽样 `wallPhotos`）、`watermark`（图层与模板）、`images`、`settings`（主题/更新渠道）、`updater`（全局更新状态机：检查/下载/暂停/读秒安装/弹窗开合）、`history`（撤销重做）、`export`、`templates`、`ctxMenu`、`toast` 等 |
 | `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker / ReleaseNotes…） |
@@ -61,7 +61,10 @@
    入口有两处——模板库卡片菜单与**工作室编辑页头「编辑信息」**，共用
    `TemplateInfoDialog.vue`；**水印面板「应用模板」弹窗顶部带文件夹筛选条**
    （全部 / 未分类 / 各文件夹，附数量；模板库无文件夹时整条隐藏）；
-   图层顺序**只用手柄拖拽调整**（行内不再有上移 / 下移箭头）；
+   **文本水印的 EXIF 令牌含「等效焦距」**（`{FocalLength35}`，按机型画幅把物理
+   焦距换算成 35mm 等效值；全画幅上与焦距相同，内容区直接提示两个令牌输出一致，
+   画幅判断不出时说明原因并留空）；图层顺序**只用手柄拖拽调整**
+   （行内不再有上移 / 下移箭头）；
    选中水印显示**四角缩放 / 顶部旋转手柄**
 4. **快速辑录 + 预览画布**：Worker 分层渲染、切图保持缩放、方向键切图、
    自定义右键菜单（`core/longpress.ts` + `stores/ctxMenu.ts`，选中水印时顶部
@@ -73,9 +76,11 @@
    （见下方「照片列表栏」）；**移动端竖屏固定底部形态、横屏才允许侧边**
    （见「移动端布局」）；
    水印 / 边框 / 背景照片几何按「长边 1000px 基准」等比换算，缩放补渲
-   不改变构图（见「水印数值基准」）；原文件未读入时预览区显示居中加载
-   动画、缩略图呼吸占位（安卓走本地文件 URL 流式读取，见「移动端图片装载」）；
-   进出裁剪页保持缩放与位置；失联照片渲染区占位
+   不改变构图（见「水印数值基准」）；**预览加载态覆盖「原文件读入中 → 首帧
+   合成中」两段**，合成完成后画面淡入，够快时不出动画直接替换（见「预览上屏
+   状态机」）；缩略图呼吸占位（安卓走本地文件 URL 流式读取，见「移动端图片
+   装载」）；**裁剪页不渲染任何水印**（文字 / 图片 / 边框 / 背景一概不画，只剩
+   照片与裁剪框，退出后恢复）；进出裁剪页保持缩放与位置；失联照片渲染区占位
    （`PreviewCanvas.vue` 的 missing-view，relink 事件由 App.vue 的
    relinkOne 处理）
 5. **操作面板与导出**：水印/调节/裁剪/导出四页签；导出范围自选（全部
@@ -108,14 +113,16 @@
    **版本列表**（`VersionListDialog.vue`）列出全部 Release（含预发布），
    可按**全部 / 正式版 / 测试版**筛选，就地更新或降级，降级在行内二次确认并
    强警告不可回滚；关于页的入口单独一行（「历史版本」）。侧边栏「水印」分组
-   （原「水印与导入」）管理水印吸附与 EXIF 缺失提醒
+   （原「水印与导入」）管理水印吸附与 EXIF 缺失提醒。**移动端布局**：横屏时
+   安卓状态栏默认折叠、顶栏贴顶、预览铺满左右，竖屏为底部抽屉 + 圆形展开按钮
+   （见「移动端布局」）
 
 ## 工作约定（重要）
 
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta18 = versionCode 33，每版 +1）。
+  （versionName + versionCode；2.0.0-beta19 = versionCode 34，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -140,7 +147,24 @@
   拖动写回必须除以同一个 `wmUnit`：预览/工作室用 `wmRect`（有背景时是照片
   矩形），背景照片拖动用 `resultPhoto.size`（photoScale 之前），缩略图与
   工作室的边框扩张同样按照片长边折算。旧值原样沿用（40 仍是 40）。
-- **版本号比较用 `compareVersions`**（`core/updater.ts`）：预发布标识符按
+- **等效焦距换算（动 EXIF 令牌前必读）**：`ExifSummary.focalLength35` 由
+  `readExif` 调 `core/cropFactor.ts` 的 `equivalentFocalLength` 得出，三级来源
+  取到即止——① 相机直写的 `FocalLengthIn35mmFormat`（同一机身换镜头、开数码
+  变焦时系数各不相同，只有它准）；② **机身画幅表** `BODY_RULES`（厂商标称倍率，
+  输出与相机宣传口径一致，不受照片被缩放过的干扰）；③ 焦平面分辨率 + EXIF
+  像素尺寸反推传感器尺寸（只给表里没有的机身用）。**有机型可查时不采信焦平面
+  数据**：第三方工具缩放照片常不同步改写它。画幅表只收画幅明确、型号规律清楚的
+  机身，**手机与小巧 DC 不收**（多镜头系数不同，只能靠直写值）；新增机型保持
+  「全画幅 / 特例在前，宽泛规则在后」的顺序，并注意厂商的 Model 写法——佳能、
+  尼康带 `Canon EOS …` / `NIKON D…` 前缀，徕卡 M8 是 1.33 的特例，索尼
+  `RX1` 与 `RX100` 只差一个 0。exifr 把枚举值翻译成字符串（单位是 `"Inch"` /
+  `"Centimeter"`），mm 单位则留在原始数字 `4`，`unitMm` 两种都认。令牌键是
+  `{FocalLength35}`（`core/tokens.ts` 的 `TOKENS`，文件名模板同样可用）；
+  `eqFocalSame` 判「与物理焦距输出一致」，`eqFocalNote` 返回 `same` / `unknown`
+  供 `LayerEditor` 显示提示，`unknown` 时该令牌不再重复列进「缺少」警告。
+  **`SAMPLE_EXIF` 按真实 iPhone 写法**：物理 6.765mm、等效 24mm——工作室里
+  `{焦距}` 显示 7mm、`{等效焦距}` 显示 24mm，与真机输出一致，内置「EXIF
+  参数条」缩略图也随之显示 7mm；不要改回两者都是 24（会触发「相同」提示）
   字母 / 数字自然切段，数字段按数值比较，`beta10 > beta9`；不要再写整段
   字典序比较（会判反）。版本列表排序、`isNewer` 与降级判定共用这一份
 - **版本列表数据源**：`listReleases()` 优先 GitHub REST（一次取全，含资产），
@@ -151,7 +175,7 @@
 - **UI 改动调用 kill-ai-slop 与 apple-design 两个 skill**：项目是克制的
   单强调色系统（品牌橙 #FFA72F），新 UI 沿用现有 token（`--dur-hover` /
   `--ease-soft` 等，见 `src/styles/tokens.css`，CSS 变量 43 个全在用）；
-  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-12-01 复测，用 --json 取完整命中，文字报告会截断），复扫不新增即通过（文档里作为功能示例的 emoji 不计入；`ReleaseNotes` 的列表圆点与行内代码等宽已按 id 钉住）；
+  kill-ai-slop 基线为 src 范围 5 组 31 hits（2026-12-02 复测，用 --json 取完整命中，文字报告会截断），复扫不新增即通过（文档里作为功能示例的 emoji 不计入；`ReleaseNotes` 的列表圆点与行内代码等宽已按 id 钉住）；
   圆形控件沿用 `deslop-ignore-next-line 19` 钉住
 - **自定义锚点几何（动水印定位前必读）**：`core/layout.ts` 的 `layerAnchor`
   是锚点解析的唯一入口；`measureLayer` / `layerPivot` 多了一个 `layers` 参数，
@@ -187,6 +211,10 @@
   框选命中用**旋转后包围盒**做粗判；边框 / 背景层没有独立位置，不参与框选与
   整组拖动。水印的右键指令组在 `App.vue` 的 `watermarkCtxItems()`，
   「水平 / 垂直居中」走 `PreviewCanvas` 暴露的 `centerSelected(axis)`
+- **裁剪模式不渲染任何水印**：`drawOverlay` 在 `adjust.cropMode` 下直接
+  `drawCropChrome` 后返回，不调用 `drawLayers`；边框 / 背景层则在 `renderBase`
+  的 `baseLayers` 与 `drawBase` 的 `bgList` 里被排除（裁剪编辑渲染「变换后全图」，
+  两者都不加）。不要再把水印画进裁剪框坐标系——取景时水印只会遮挡画面
 - **水印模板 zip 文件**：`core/watermarkFile.ts`——单个普通 `.zip`，内含
   `albumark-watermark.json`（描述文件，导入识别的唯一依据：format / version /
   name / createdAt / author / description / thumbnail / data / assets）、
@@ -367,6 +395,15 @@
   只剩 160px，按比例各让一步）；左下角药丸与渲染提示用 `cornerStyle` 让开
   左侧面板。拖动规则：按住点偏移 1:1 跟手、松手用最近 90ms 速度做动量投影
   选边、弹簧带释放速度衔接、可被下一次按下随时接管。
+- **底部形态的层级与展开按钮（`.app.panels-bottom`）**：层级固定为
+  **照片 < 操作面板 < 照片列表底栏**——`.workspace` 挂 `z-index: 0` 自成一层，
+  面板的 `z-index: 20` 只在这一层里排；`LibraryStrip` 的 `.strip.bottom` 是
+  `position: relative; z-index: 1`（两处缺一不可，否则面板从底栏上面盖过去）。
+  折叠动画因此是「沉到底栏后面」，透过磨砂底栏能看到它滑走。面板收起后的把手是
+  **圆形浮钮** `.panel-tab.fab`（44px，底栏上方 12px、靠右），箭头朝上，面板
+  头部的收起箭头在底部形态下朝下——与面板实际去向一致；浮钮延后 160ms 进场，
+  不与面板滑出的动画叠在一起。`border-radius: 50%` 用
+  `deslop-ignore-next-line 19` 钉住，减弱动效下取消进场动画与过渡
 - **默认缩放 / 最小缩放 / 平移安全区（三者各管各的）**：
   `resetView()` 只读 `settings.defaultZoom`——它**不受最小缩放钳制**（否则默认
   50% 会被最小 100% 顶回适应窗口），之后任何缩放操作才受 `minZoom` 限制；
@@ -419,20 +456,48 @@
   键前缀统一在 `core/watermarkKeys.ts`，store 与统计共用，不要各写各的
 - **移动端布局（`core/viewport.ts`）**：`isLandscape` / `isNarrow` 由
   matchMedia 驱动并兜底监听 resize / orientationchange；`bottomPanels`
-  = 移动端竖屏或桌面窄窗，`sideLibraryUsable` = 非移动端或横屏。App.vue
-  只在根节点挂 `.panels-bottom`，**底部形态的样式全部写成
-  `.app.panels-bottom …`，不要再加 `@media (max-width: 900px)`**——媒体查询
-  与 JS 各判一套时，旋转后会出现面板形态与样式不一致。横屏短屏
-  （`orientation: landscape and max-height: 520px`）只收上下留白，
-  左右留白必须与 `PANEL_EDGE` / `LIBRARY_EDGE = 12` 保持一致，否则吸附错位
+  = 移动端竖屏或桌面窄窗，`sideLibraryUsable` = 非移动端或横屏，
+  `mobileLandscape` = 移动端横屏。App.vue 只在根节点挂 `.panels-bottom`，
+  **底部形态的样式全部写成 `.app.panels-bottom …`，不要再加
+  `@media (max-width: 900px)`**——媒体查询与 JS 各判一套时，旋转后会出现面板
+  形态与样式不一致。横屏短屏（`orientation: landscape and max-height: 520px`）
+  只收上下留白，左右留白必须与 `PANEL_EDGE` / `LIBRARY_EDGE = 12` 保持一致，
+  否则吸附错位
+- **移动端横屏形态（`mobileLandscape`）**：三件事都挂在同一个判定上，改一处
+  要同步看另外两处——① **状态栏折叠**：`core/systemBars.ts` 在横屏调
+  `SystemBars.hide({ bar: 'StatusBar' })`、竖屏 `show`，图标明暗随主题；主题与
+  可见性都没变时不过桥（设置项的 watchEffect 很频繁），回前台强制重发；
+  样式与状态栏互不依赖，一方失败不拖住另一方。原生主题 `AppTheme.NoActionBar`
+  （values 与 values-night 两份）声明了 `windowLayoutInDisplayCutoutMode =
+  shortEdges`，否则状态栏折叠后系统会把窗口整体让出一条黑边。② **顶栏贴边**：
+  `AppTitleBar` 的 `.titlebar.mobile-landscape` 左内边距固定 12px（与悬浮面板
+  同宽），不再叠加 `--safe-left`；右侧仍保留 `--safe-right`（可能是导航栏）。
+  ③ **预览铺满**：`PreviewCanvas` 的 `.frame.edge-to-edge` 去掉左右安全区，
+  左下角浮层同理——横屏时挖孔在屏幕左缘或右缘的**中段**，顶栏角落与照片两侧
+  不必为它让位。竖屏一律按完整安全区处理
 - **移动端图片装载**：`core/fs.ts` 的 `readImageBlob` 在安卓端优先用
   `Filesystem.getUri` + `Capacitor.convertFileSrc` 走本地 URL 流式 fetch，
   失败回落到 base64 桥；返回 `{ blob, head }`，格式按 head 魔数识别后再
   `blob.slice` 补 MIME（不复制数据）。`stores/workspace.ts` 的 `hydrateRef`
   负责**同一张照片的并发读取去重**（`inflight` Map），后台补齐队列与
-  `ensureImageLoaded` 必须都走它。加载态：`PreviewCanvas` 的 `activeLoading`
-  居中转圈，`LibraryStrip.thumbLoading` 呼吸占位，只在「blob 还没读入」时显示，
-  解码失败不要一直转
+  `ensureImageLoaded` 必须都走它。后台补齐队列在安卓并发为 2（桌面 3）——
+  每张都要解码整图做缩略图，并发高了会和预览渲染抢 CPU。缩略图占位：
+  `LibraryStrip.thumbLoading` 呼吸占位，只在「blob 还没读入」时显示
+- **预览上屏状态机（`PreviewCanvas` 的 `paint`）**：`loading`（原文件读入中）→
+  `rendering`（首帧合成中）→ `ready`；解码 / 渲染失败进 `failed`（画面留空、
+  不再转圈），没有照片为 `idle`。换照片一律回到加载 / 渲染态，
+  `renderBase` 成功画出第一帧后才置 `ready`。**加载动画有 140ms 宽限期**
+  （`loaderVisible`）：合成够快时不出动画、画布直接替换，否则淡入动画并隐藏
+  `.canvas-stack`，就绪后画布 260ms 淡入、动画同步淡出——不要改成每次都淡入，
+  桌面切小图会每张闪一下。`<Transition name="fade">` 的过渡类**只在
+  PreviewCanvas 的 scoped 样式里定义**，别的组件用同名 Transition 是硬切。
+  **精修渲染统一走 `runFinal`**：同一时刻只保留一趟在途，在途期间的新请求
+  等它结束后补一趟（切图未完成又缩放、旋转未完成又改参数，叠在一起会把同一张
+  大图并发解码两次）；**安卓换图只走一趟精修**（`scheduleBase` 里屏上还没有
+  这张照片的结果时直接 `runFinal(0)`），已有结果在屏上时仍走低清即时刷新。
+  **安卓底图不带投影**（`drawBase` 的 `shadowBlur` 要逐帧模糊整张位图，是平移 /
+  缩放掉帧的直接来源），桌面保留。已被取代的渲染结果（`seq !== baseSeq` 或照片
+  已切走）一律作废并释放位图，不得再动画面或改 `paint`
 - **更新日志渲染**：`ui/ReleaseNotes.vue` 把 Release 说明（CHANGELOG 版本段）
   解析成 `###` 小节 / `-` 条目 / `**加粗**` / 行内代码四种，先 `escapeHtml`
   再拼标记（**禁止直接 v-html 原始文本**）。更新弹窗与版本列表共用这一份，
