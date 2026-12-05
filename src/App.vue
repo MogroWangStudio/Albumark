@@ -536,7 +536,8 @@ async function onAndroidBack(): Promise<void> {
   }
   const now = Date.now()
   if (now - lastBackAt < BACK_EXIT_WINDOW) {
-    wm.flushPersist()
+    // 退出应用前把四处防抖窗口一并写出（与切后台同一条路径）
+    flushWorkspace()
     await ws.flushSave()
     const { App } = await import('@capacitor/app')
     await App.exitApp()
@@ -548,10 +549,11 @@ async function onAndroidBack(): Promise<void> {
 
 /** 防抖保存的兜底：切后台/页面隐藏时立即写出，防止 400ms 窗口内被系统杀掉丢数据 */
 function flushWorkspace(): void {
-  // 三处防抖窗口各不相同：水印 500ms、调节 400ms、清单由 saveJson 防抖。
+  // 四处防抖窗口各不相同：水印 500ms、调节 400ms、设置 300ms、清单由 saveJson 防抖。
   // 切后台 / 关窗 / 退出前统一在这里兜底，避免最后一个窗口内的改动丢掉
   wm.flushPersist()
   adjust.flushPersist()
+  settings.flushPersist()
   void ws.flushSave().catch(() => undefined)
 }
 

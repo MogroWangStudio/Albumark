@@ -238,7 +238,10 @@ export const useUpdaterStore = defineStore('updater', () => {
     countdown.value = AUTO_INSTALL_SEC
     countdownTimer = window.setInterval(() => {
       countdown.value -= 1
-      if (countdown.value <= 0) void installStaged()
+      if (countdown.value > 0) return
+      // 归零就停表再安装：安装失败或被状态变化挡下时，定时器不会每秒空转下去
+      stopCountdown()
+      void installStaged()
     }, 1000)
   }
 
@@ -251,8 +254,10 @@ export const useUpdaterStore = defineStore('updater', () => {
 
   /** 立即或读秒归零后安装：派发替换脚本，应用随即退出 */
   async function installStaged(): Promise<void> {
-    if (updateState.value !== 'ready') return
+    // 先停表再判状态：状态已不是「待安装」时也要把读秒停掉，
+    // 否则定时器会继续每秒调进来一次（守卫提前 return 时不会走到停表）
     stopCountdown()
+    if (updateState.value !== 'ready') return
     updateState.value = 'installing'
     try {
       await installStagedUpdate(stagedPath.value)

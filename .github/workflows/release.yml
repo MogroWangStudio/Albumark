@@ -10,6 +10,9 @@ name: Release
 #
 # 发版流程：同步版本号（package.json / version.ts / tauri.conf.json / Cargo.toml /
 # Cargo.lock / build.gradle）+ 补 CHANGELOG 对应版本段，然后推送 main。
+# 发布说明由 scripts/release-notes.mjs 从 CHANGELOG 提取：CHANGELOG 按约 60 字
+# 手工折行，脚本会把同一段 / 同一条目里的折行重排成一行——否则 Release 页面按
+# 原样的硬换行渲染，每条说明都被切成几行还带缩进。
 # 手动触发一律视为重发：跳过「已发布」判定，按当前版本号重新构建并覆盖产物
 # （tag 已存在则检出该 tag 的代码，产物与 tag 严格一致）。
 #
@@ -116,15 +119,12 @@ jobs:
       - name: 校验 CHANGELOG 已有对应版本段
         if: steps.gate.outputs.skip != 'true'
         run: |
-          version="${{ steps.version.outputs.version }}"
-          # index() 字符串匹配而非动态正则：awk -v 会吃掉 \[ 转义导致匹配错段
-          if ! awk -v header="## [${version}]" '
-            index($0, header) == 1 { found = 1 }
-            END { exit !found }
-          ' CHANGELOG.md; then
-            echo "::error::CHANGELOG.md 缺少 \"## [${version}]\" 版本段——发布说明以该段为准，请先补齐再发布"
+          # 与发布说明共用同一个解析器（scripts/release-notes.mjs）：版本段缺失、
+          # 或段落里没有内容时直接失败，避免发出一份空说明
+          node scripts/release-notes.mjs --version "${{ steps.version.outputs.version }}" --check || {
+            echo "::error::CHANGELOG.md 缺少可用的 \"## [${{ steps.version.outputs.version }}]\" 段落——发布说明以该段为准，请先补齐再发布"
             exit 1
-          fi
+          }
 
       - name: 打 tag（已存在则跳过——补发语义）
         if: steps.gate.outputs.skip != 'true'
@@ -345,6 +345,9 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          # 与构建产物同源：说明取该 tag 的 CHANGELOG（重发旧版本时也拿到当时的文案）
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: 下载全部构建产物
         uses: actions/download-artifact@v4
@@ -355,13 +358,11 @@ jobs:
       - name: 提取 CHANGELOG 对应版本段作为发布说明
         run: |
           version="${RELEASE_TAG#v}"
-          # index() 字符串匹配而非动态正则：awk -v 会吃掉 \[ 转义导致匹配错段
-          awk -v header="## [${version}]" '
-            index($0, header) == 1 { flag = 1; next }
-            /^## \[/ && flag { flag = 0 }
-            flag { print }
-          ' CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
+          # 提取 + 重排折行交给同一个脚本：Release 页面按硬换行渲染，
+          # 保持 CHANGELOG 的手工折行会让每条说明碎成几行
+          if node scripts/release-notes.mjs --version "${version}" --out release-notes.md; then
+            cat release-notes.md
+          else
             echo "CHANGELOG 中没有 ${version} 段落，改用 GitHub 自动生成说明" >&2
             echo "use_generate=1" >> "$GITHUB_ENV"
           fi
@@ -373,9 +374,14 @@ jobs:
           TITLE="Albumark ${RELEASE_TAG#v}"
           if gh release view "${RELEASE_TAG}" > /dev/null 2>&1; then
             # 同 tag 的 Release 已存在（手动预建 / 上次中途失败）：不重建，
-            # 只把产物塞进去（--clobber 覆盖同名文件），渠道标记以 tag 为准纠正
+            # 只把产物塞进去（--clobber 覆盖同名文件），渠道标记以 tag 为准纠正。
+            # 说明一并重写——补发 / 重发往往就是为了修文案，只传产物会让旧说明留着
             gh release upload "${RELEASE_TAG}" artifacts/* --clobber
-            gh release edit "${RELEASE_TAG}" "${CHANNEL_FLAG}"
+            if [ "${use_generate:-0}" = "1" ]; then
+              gh release edit "${RELEASE_TAG}" "${CHANNEL_FLAG}"
+            else
+              gh release edit "${RELEASE_TAG}" "${CHANNEL_FLAG}" --notes-file release-notes.md
+            fi
           else
             if [ "${use_generate:-0}" = "1" ]; then
               gh release create "${RELEASE_TAG}" artifacts/* \

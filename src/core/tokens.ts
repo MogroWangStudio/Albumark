@@ -55,9 +55,19 @@ function round1(n: number): string {
   return String(Math.round(n * 10) / 10)
 }
 
+/**
+ * 能解析的令牌名（含没列进 TOKENS 的 `Make`）。缺数据时这类令牌整段留空——
+ * 界面早就这么承诺了（「对应令牌会留空」「画幅判断不出时留空」），而实现
+ * 一直把原文保留下来，于是缺 EXIF 的照片上会直接印出 `{ISO}` 这样的字面量。
+ */
+const KNOWN_TOKENS = new Set([...TOKENS.map((t) => t.key), 'Make'])
+
 /** 已知令牌缺失信息时替换为空串，未知令牌保留原文以便发现拼写问题。 */
 export function resolveTokens(text: string, exif?: ExifSummary, fileName?: string): string {
-  return text.replace(/\{(\w+)\}/g, (raw, key: string) => resolveToken(key, exif, fileName) ?? raw)
+  return text.replace(/\{(\w+)\}/g, (raw, key: string) => {
+    if (!KNOWN_TOKENS.has(key)) return raw
+    return resolveToken(key, exif, fileName) ?? ''
+  })
 }
 
 /**

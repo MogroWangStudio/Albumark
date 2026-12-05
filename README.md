@@ -4,7 +4,7 @@
 
 **轻量 · 本地优先的图像批量水印与快速辑录工具**
 
-v2.0.0-beta20（2026-12-02） · Vue 3 + TypeScript + Vite · Tauri 2（桌面端）· Capacitor（安卓端）
+v2.0.0（2026-12-05） · Vue 3 + TypeScript + Vite · Tauri 2（桌面端）· Capacitor（安卓端）
 
 </div>
 
@@ -34,7 +34,8 @@ Albumark 把「给一批照片加水印、做基础调整、打包交付」压�
   加出的单层包裹文件夹）、重名自动追加序号、导入副本重新生成项目 id
   互不干扰；流式解压逐文件写盘，双端均不整包驻留内存
 - **项目管理**：以卡片列出当前目录的全部项目（名称 / 照片数 / 创建时间），一键新建、进入、删除；
-  删除项目会**移入回收站**（桌面为系统回收站，安卓为应用内回收站文件夹），不再直接抹除
+  桌面端删除项目**移入系统回收站**；安卓端没有系统回收站，删除为**直接删除、不可撤销**
+  （确认框明确警示）
 - **工作区背景**：可在设置「外观」里换掉工作目录与工作项目页的背景——**跟随主题 / 纯色 /
   渐变 / 动效**四种。纯色与渐变可自定义颜色（渐变另有起止色与角度）；动效由 canvas
   绘制，三种款式：**波纹**（指针划过泛起涟漪，静置时自己泛起）、**照片墙**（从当前目录
@@ -382,7 +383,7 @@ Albumark 把「给一批照片加水印、做基础调整、打包交付」压�
 | 链接入库（源文件路径） | ✓ | ✗ | ✗（无持久源路径） |
 | 批量导入文件 | ✓（含原生拖入路径） | ✓ | ✓（文件选择） |
 | 链接导入（URL） | ✓ 无跨域限制 | 受目标站 CORS 限制 | 受目标站 CORS 限制 |
-| 删除进回收站 | ✓ 系统回收站 | — | ✓ 应用内回收站文件夹 |
+| 删除 | ✓ 系统回收站 | — | ✗ 直接删除（不可撤销，确认框警示） |
 | 导出文件夹 | ✓ 自选目录 | ✗（仅 ZIP） | ✓ Documents/Albumark/ 逐张写入 |
 | 导出 ZIP | ✓ 另存为 | ✓ 下载 | ✓ 下载 |
 | 项目 / 目录重命名 | ✓ 文件夹改名 + 记录同步 | — | ✓ 同左（应用数据目录内） |
@@ -405,7 +406,7 @@ src/
 │               # storageReport（数据目录占用扫描）· watermarkFile（模板 zip 打包/解析）· updater（GitHub Release 检查更新）
 ├─ workers/     # render.worker：底图「解码 + 调节」合成；导出时叠加水印与 JPEG 编码
 ├─ i18n/        # 界面国际化：types（语言注册表 / 系统语言探测）· index（t / useI18n）
-│               # messages/{en,ja,ko}/<域>.ts（键=中文原文的三语词条）
+│               # messages/{zh-TW,en,fr,de,es,ja,ko}/<域>.ts（键=中文原文的七语词条，简体即原文）
 ├─ stores/      # Pinia：workspace / images / watermark / adjust / adjustPresets / history
 │               # fonts / templates / export / settings / toast
 ├─ components/  # 标题栏 · 工作区页面（OOBE/目录列表/项目）· 悬浮操作面板 · 预览画布（双层）
@@ -432,6 +433,7 @@ npm install
 npm run dev        # 浏览器开发（http://localhost:5173）
 npm run typecheck  # vue-tsc 类型检查
 npm run build      # 类型检查 + 生产构建（输出 dist/）
+npm run notes -- --version 2.0.0   # 预览某个版本的发布说明（即 Release 正文）
 ```
 
 ### 桌面端（Tauri 2，需要 Rust 工具链）
@@ -455,10 +457,12 @@ npx cap open android   # 在 Android Studio 中构建运行
 
 - **Release（release.yml）**：推送到 `main` 自动发布——按 `package.json` 版本号判定渠道，
   纯数字 `x.x.x` 发正式 Release（latest），带后缀 `x.x.x-betaN` 发 Pre-Release；同版本重复推送
-  自动跳过，手动触发可重发（tag 已存在则检出该 tag 构建）；发布说明取自 CHANGELOG 对应版本段，
-  三平台产物统一为 zip 包（包名 `Albumark_{版本}_{平台架构}.zip`，包内安装包固定叫
-  `Albumark`，不发布散装可执行文件）；应用内更新按 Release 的实际产物名认领包体——
-  从文件名识别版本号与平台架构，命名规则换代也不会找不到包
+  自动跳过，手动触发可重发（tag 已存在则检出该 tag 构建）；发布说明由
+  `scripts/release-notes.mjs` 从 CHANGELOG 对应版本段提取——CHANGELOG 为阅读方便按约
+  60 字手工折行，脚本会把同一段 / 同一条目里的折行重排成一行，Release 页面才不会把
+  每条说明切成几行；三平台产物统一为 zip 包（包名 `Albumark_{版本}_{平台架构}.zip`，
+  包内安装包固定叫 `Albumark`，不发布散装可执行文件）；应用内更新按 Release 的实际
+  产物名认领包体——从文件名识别版本号与平台架构，命名规则换代也不会找不到包
 - **Build（build.yml）**：纯手动构建校验，不再随推送触发，产物在 Actions 页面下载
 
 | 产物（zip） | 说明 |
@@ -476,7 +480,7 @@ npx cap open android   # 在 Android Studio 中构建运行
   **`修复已损坏提示.command`**，按提示完成即可；
 - **终端命令**：`xattr -cr /Applications/Albumark.app`
 
-## 已知限制（v2.0.0-beta20 · 2026-12-02）
+## 已知限制（v2.0.0 · 2026-12-05）
 
 - 仅支持 JPG / PNG 输入；导出为重编码 JPG / PNG——JPG 可保留原 EXIF 元数据（不含 XMP），
   PNG 不携带；Exif 段结构异常的源文件会宁缺毋滥地跳过回写
@@ -551,6 +555,11 @@ npx cap open android   # 在 Android Studio 中构建运行
 - [x] **等效焦距令牌与机身画幅表 · 预览加载动画与渲染完成后淡入 · 安卓单趟解码与
   去投影 · 横屏状态栏折叠贴顶 · 裁剪页不渲染水印 · 竖屏圆形展开按钮与面板层级**
   （v2.0.0-beta19）
+- [x] **批量导出按真实目录读图 · 背景水印导出素材就位 · 水印素材入库降采样与配额
+  提示 · 导出并发按像素限流与 8 位缓冲 · 更新日志保留结构排版 · 安卓沉浸式状态栏**
+  （v2.0.0-beta20）
+- [x] **2.0.0 正式版**：两级工作区 · 背景水印 · 锚点与多选手势 · 模板 zip 与文件夹 ·
+  工作区背景动效 · 照片列表栏双形态 · 更新弹窗与版本列表 · 八语界面（v2.0.0）
 - [ ] RAW / HEIC 输入
 - [ ] 选区式局部应用
 - [ ] 安卓相册写入

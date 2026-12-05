@@ -665,6 +665,15 @@ export const useSettingsStore = defineStore('settings', () => {
     persistSaver.flush()
   })
 
+  /**
+   * 立即写出防抖中的设置：切后台 / 页面隐藏 / 退出前调用。
+   * `beforeunload` 只在桌面关窗时可靠——安卓壳里切后台不走卸载流程，
+   * 那 300ms 窗口内的改动（拖完字号就切走）会静默丢失，所以由 App.vue 兜底。
+   */
+  function flushPersist(): void {
+    persistSaver.flush()
+  }
+
   watchEffect(() => {
     applyLocale()
     applyTheme()
@@ -722,5 +731,6 @@ export const useSettingsStore = defineStore('settings', () => {
     updateSource,
     dataDir,
     oobeDone,
+    flushPersist,
   }
 })

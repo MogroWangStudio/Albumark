@@ -730,7 +730,8 @@ async function fetchBytes(
       onProgress(pct, null)
     }
   }
-  onProgress(total ? Math.min(100, Math.round((((buf ? buf.loaded : loaded) / total) * 100) | 0)) : 100, null)
+  const doneBytes = buf ? buf.loaded : loaded
+  onProgress(total ? Math.min(100, Math.round((doneBytes / total) * 100)) : 100, null)
   // 无 buf 时返回本轮合并；有 buf 时调用方改用 mergeBuffer(buf) 取全量
   const out = new Uint8Array(loaded)
   let off = 0

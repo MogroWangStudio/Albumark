@@ -1,7 +1,7 @@
 {
   "name": "albumark",
   "displayName": "辑印 Albumark",
-  "version": "2.0.0-beta20",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "轻量、本地优先的图像批量水印与快速辑录工具",
@@ -10,6 +10,7 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
+    "notes": "node scripts/release-notes.mjs",
     "tauri": "tauri",
     "icon": "tauri icon"
   },

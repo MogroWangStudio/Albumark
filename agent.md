@@ -7,7 +7,7 @@
 ## 项目概览
 
 **Albumark**——轻量、本地优先的图像批量水印与快速辑录工具。当前版本
-**2.0.0-beta20**（2026-12-02）。
+**2.0.0**（2026-12-05）。
 
 - 前端：Vue 3 + TypeScript + Vite（Composition API + Pinia）
 - 桌面端：Tauri 2（Rust，`src-tauri/`）
@@ -24,6 +24,7 @@
 | `src/components/` | 页面与业务组件：`WorkspacePage`（工作目录⇄工作项目两级页）、`PreviewCanvas`、`WatermarkPanel`、`LibraryStrip`（照片列表栏：底部横条 / 侧边悬浮卡片双形态，布局浮层入口在栏内）、`LibraryLayoutPanel`（照片列表栏布局，设置页与栏内浮层共用）、`SettingsPage`、`TemplateInfoDialog`（模板名称 / 署名 / 说明 / 封面编辑，模板库与工作室共用）、`UpdateDialog`（软件更新 / 版本回退弹窗）、`VersionListDialog`（全部版本列表、类型筛选与升降级确认）、`AppTitleBar`（自绘窗控）、`StorageReport` / `WatermarkStorage`（数据目录 / 水印的占用报告）· `WorkspaceBackground` / `WorkspaceBackgroundPanel`（工作区背景渲染色与设置面板）、`ProjectCardLayoutPanel`（卡片布局，设置页与页头浮层共用）；`ui/` 通用件（AppButton / AppDialog / AppSlider / AppDropdown / AppPopover / EmojiPicker / ReleaseNotes…） |
 | `src/workers/` | `render.worker.ts`：底图解码 + 调节的 Worker 合成 |
 | `src-tauri/src/` | Rust 侧：`update.rs` / `relaunch.rs`（下载后退出替换安装包）、`move_to_trash` 回收站命令 |
+| `scripts/` | 构建期辅助脚本：`release-notes.mjs`（从 CHANGELOG 提取某版本发布说明并把手工折行重排成单行，CI 与 `npm run notes` 共用）、`flatten-logo.mjs`（品牌图形拉平）、`修复已损坏提示.command`（随 DMG 分发） |
 | `android/` | Capacitor 工程；版本号在 `android/app/build.gradle` |
 
 ## 功能模块一句话索引
@@ -33,8 +34,8 @@
    **`ui/EmojiPicker.vue` 常用清单 + 自定义输入**：自定义按字形簇计数，
    `🧑‍🚀` 这类组合算一个字符，上限 50 字符且必须恰好 1 个才可用）；
    多选批量操作（点选 + 桌面框选，复制/移动/导出/删除）；项目导入导出
-   （ZIP 流式，不整包驻留内存）；删除走回收站（桌面系统回收站 / 安卓
-   应用内回收站）；两页各带**搜索过滤**，目录行与项目卡支持**桌面右键菜单**
+   （ZIP 流式，不整包驻留内存）；删除：桌面移入系统回收站，安卓**直接删除、
+   不可撤销**（确认框警示）；两页各带**搜索过滤**，目录行与项目卡支持**桌面右键菜单**
    （与 ⋯ 下拉同源）；**占用体积显示**（`refreshStats` 异步扫描，设置可关）；
    工作项目卡片支持**缩略图 / 纯净**两种样式与**布局（固定列数 / 自适应）/
    列数 / 卡片最小宽度 / 高度 / 圆角**设置；**框选可在页面任意位置起框**
@@ -125,7 +126,7 @@
 - **版本号同步 6 处**：`package.json`、`src/core/version.ts`、
   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
   `src-tauri/Cargo.lock`（仅 albumark 包一行）、`android/app/build.gradle`
-  （versionName + versionCode；2.0.0-beta20 = versionCode 35，每版 +1）。
+  （versionName + versionCode；2.0.0 = versionCode 36，每版 +1）。
   版本声明升到 X 后，本对话内所有改动都归属该版本
 - **不本地构建**：vite build / cargo / gradle 都不做；静态验证用
   `npm run typecheck`（vue-tsc）；调试/验证可启动 dev 服务器
@@ -139,6 +140,12 @@
      `downloadUpdate` 按 zip 魔数分流，不要改回一律解压；
   4. 客户端认领以 Release 实际产物名为准（抓 expanded_assets 片段解析），
      不要退回硬拼模板
+- **发布说明由脚本生成（动 release.yml 或改 CHANGELOG 书写格式前必读）**：
+  `scripts/release-notes.mjs --version <x.y.z>` 取 CHANGELOG 对应版本段，并把
+  **手工折行重排成一条一行**——GitHub Release 按硬换行渲染，原样折行会让每条
+  说明碎成几行还带缩进。prepare job 用它校验版本段存在且有内容，release job
+  用它写 `release-notes.md`（失败才回退 `--generate-notes`），重发已有 Release
+  时说明一并重写。本地预览：`npm run notes -- --version 2.0.0`
 - **水印数值基准（动水印几何前必读）**：图层 `offsetX/Y`、边框四边宽度、
   背景层 `offsetX/Y` 与 `radius` 都是**长边 1000px 参考画布上的设计像素**
   （`core/wmUnits.ts` 的 `WM_REF_LONG`），不是原图像素。渲染时统一乘
@@ -167,9 +174,16 @@
   供 `LayerEditor` 显示提示，`unknown` 时该令牌不再重复列进「缺少」警告。
   **`SAMPLE_EXIF` 按真实 iPhone 写法**：物理 6.765mm、等效 24mm——工作室里
   `{焦距}` 显示 7mm、`{等效焦距}` 显示 24mm，与真机输出一致，内置「EXIF
-  参数条」缩略图也随之显示 7mm；不要改回两者都是 24（会触发「相同」提示）
-  字母 / 数字自然切段，数字段按数值比较，`beta10 > beta9`；不要再写整段
-  字典序比较（会判反）。版本列表排序、`isNewer` 与降级判定共用这一份
+  参数条」缩略图也随之显示 7mm；不要改回两者都是 24（会触发「相同」提示）。
+- **水印令牌缺数据一律留空**：`core/tokens.ts` 的 `resolveTokens` 只替换已知
+  令牌（`TOKENS` 的全部键 + `Make`），取不到值时输出空串——界面文案「对应令牌
+  会留空」与导出结果必须一致，不要退回「把 `{Model}` 原文印在照片上」；拼错的
+  未知令牌仍原样保留，方便发现笔误。`missingTokens()` 列出某张照片缺哪些令牌，
+  供面板常驻提示（`FocalLength35` 判不出画幅时由 `eqFocalNote` 单独说明，不重复列）
+- **版本号比较用自然序（动 `isNewer` / 版本列表前必读）**：`compareIdentifier`
+  把预发布标识符按字母 / 数字自然切段，数字段按数值比较，`beta10 > beta9`；
+  不要再写整段字典序比较（会判反）。版本列表排序、`isNewer` 与降级判定共用
+  这一份实现
 - **版本列表数据源**：`listReleases()` 优先 GitHub REST（一次取全，含资产），
   失败退回 `releases.atom`（仅最近十条）；选中版本用 `releaseToUpdateInfo()`
   解析资产，下载安装仍走 `downloadUpdate` / `installStagedUpdate`——降级
